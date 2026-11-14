@@ -1,15 +1,23 @@
 """The reference gallery ("index") for embedding-based recognition (F2, F3, F6).
 
-The index is just a matrix: one L2-normalised vector per gallery product (or
-one per synthetic view when ``aggregate: max``).  Recognising a crop is a
-k-nearest-neighbour search: embed the crop, multiply with the matrix, sort.
+The index holds one row per gallery product:
 
-* Adding a product  = append its vector(s)      -> ``add_sku``   (requirement F6)
-* Removing a product = delete its vector(s)     -> ``remove_sku``
+* ``vectors`` - the embedding of its studio image (mean over the original and a few
+  synthetic views, each backbone block L2-normalised),
+* ``layout`` / ``hue`` - the two classical colour descriptors of the studio image.
+
+Recognising a crop is a nearest-neighbour search over these rows::
+
+    score(crop, product) = embedding similarity                      (sum of cosines)
+                         + layout_weight * colour-layout similarity
+                         + hue_weight    * hue-histogram similarity
+
+* Adding a product   = append one row   -> ``add_sku``    (requirement F6)
+* Removing a product = delete one row   -> ``remove_sku``
 * No model weights ever change, so nothing has to be retrained.
 
-Files of an index directory:  ``vectors.npy`` (float32 ``[rows, dim]``) and
-``meta.json`` (which SKU each row belongs to and how the index was built).
+Files of an index directory: ``index.npz`` (the three arrays) and ``meta.json``
+(SKU id of every row and how the index was built).
 """
 from __future__ import annotations
 
@@ -19,95 +27,133 @@ from pathlib import Path
 
 import numpy as np
 
+from . import colour
 from .features import Embedder, gallery_views, load_rgb
 
 
-class GalleryIndex:
-    def __init__(self, vectors: np.ndarray, row_skus: list[str], meta: dict):
-        self.vectors = np.ascontiguousarray(vectors, dtype=np.float32)
-        self.row_skus = list(row_skus)          # SKU id of every row of ``vectors``
-        self.meta = dict(meta)
-        self._refresh()
+def describe(embedder: Embedder, images: list[np.ndarray]) -> dict:
+    """Features of query crops: embedding vectors plus the two colour descriptors."""
+    vectors = embedder.embed(images)
+    return {
+        "vectors": vectors, "backbones": embedder.backbone_names, "block_dims": embedder.block_dims,
+        "layout": np.stack([colour.colour_layout(im) for im in images]) if images else np.zeros((0, 1), np.float32),
+        "hue": np.stack([colour.hue_histogram(im) for im in images]) if images else np.zeros((0, 1), np.float32),
+    }
 
-    def _refresh(self) -> None:
-        """Rebuild the helper tables after rows were added or removed."""
-        self.skus = sorted(set(self.row_skus))                      # the products, in a fixed order
-        column = {sku: i for i, sku in enumerate(self.skus)}
-        self.row_to_product = np.array([column[s] for s in self.row_skus], dtype=np.int64)
+
+def describe_references(embedder: Embedder, items: list, cfg_augment: dict, seed: int) -> dict:
+    """Gallery rows for several studio images.  ``items`` is a list of ``(sku, image_path)``.
+
+    Each product is represented by the MEAN embedding of its original image and a few
+    synthetic "shelf-like" views, plus the colour descriptors of the original image.
+    """
+    images = [load_rgb(path) for _, path in items]
+    views, counts = [], []
+    for (sku, _), image in zip(items, images):
+        product_views = gallery_views(image, sku, cfg_augment, seed)
+        views.extend(product_views)
+        counts.append(len(product_views))
+    vectors = embedder.embed(views)                                  # one batch for all views of all products
+    means, start = [], 0
+    for count in counts:
+        means.append(vectors[start:start + count].mean(axis=0))
+        start += count
+    return {
+        "vectors": embedder.renormalise(np.stack(means)),
+        "layout": np.stack([colour.colour_layout(image) for image in images]),
+        "hue": np.stack([colour.hue_histogram(image) for image in images]),
+    }
+
+
+class GalleryIndex:
+    ARRAYS = ("vectors", "layout", "hue")
+
+    def __init__(self, skus: list[str], arrays: dict, meta: dict):
+        self.skus = list(skus)                                       # SKU id of every row, kept sorted
+        self.arrays = {name: np.ascontiguousarray(arrays[name], dtype=np.float32) for name in self.ARRAYS}
+        self.meta = dict(meta)
 
     # ------------------------------------------------------------------ build / update
-    @staticmethod
-    def embed_reference(embedder: Embedder, image_path, sku: str, cfg_augment: dict, seed: int) -> np.ndarray:
-        """Vectors that represent one product: its studio image plus synthetic views, aggregated."""
-        views = gallery_views(load_rgb(image_path), sku, cfg_augment, seed)
-        vectors = embedder.embed(views)
-        if cfg_augment.get("aggregate", "mean") == "mean":
-            mean = vectors.mean(axis=0, keepdims=True)
-            vectors = mean / np.linalg.norm(mean, axis=1, keepdims=True)  # back to unit length
-        return vectors.astype(np.float32)
-
     @classmethod
     def build(cls, embedder: Embedder, products: dict, cfg_augment: dict, seed: int, method: str,
               progress=None) -> "GalleryIndex":
-        """Embed every reference image.  ``products`` maps SKU id -> image path."""
-        chunks, row_skus = [], []
+        """Describe every reference image.  ``products`` maps SKU id -> image path."""
         items = sorted(products.items())
-        for n, (sku, path) in enumerate(items, 1):
-            vectors = cls.embed_reference(embedder, path, sku, cfg_augment, seed)
-            chunks.append(vectors)
-            row_skus.extend([sku] * len(vectors))
-            if progress and (n % 200 == 0 or n == len(items)):
-                progress(n, len(items))
+        rows = []
+        for start in range(0, len(items), 16):                       # 16 products at a time
+            rows.append(describe_references(embedder, items[start:start + 16], cfg_augment, seed))
+            done = min(start + 16, len(items))
+            if progress and (done % 400 == 0 or done == len(items)):
+                progress(done, len(items))
+        arrays = {name: np.concatenate([row[name] for row in rows]) for name in cls.ARRAYS}
         meta = {
-            "method": method, "backbone": embedder.backbone_name, "input_size": embedder.input_size,
+            "index": method, "backbones": embedder.backbone_names, "block_dims": embedder.block_dims,
+            "input_size": embedder.input_size,
             "pad_to_square": embedder.pad_to_square, "augment": dict(cfg_augment), "seed": seed,
             "built_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
-        return cls(np.concatenate(chunks), row_skus, meta)
+        return cls([sku for sku, _ in items], arrays, meta)
 
-    def add_sku(self, sku: str, vectors: np.ndarray) -> None:
-        """Add (or replace) a product.  This is all "indexing a new SKU" needs."""
-        if sku in self.skus:
-            self.remove_sku(sku)
-        self.vectors = np.concatenate([self.vectors, vectors.astype(np.float32)])
-        self.row_skus.extend([sku] * len(vectors))
-        self._refresh()
+    def add_sku(self, sku: str, row: dict) -> None:
+        """Add (or replace) a product.  This is all that "indexing a new SKU" needs."""
+        self.remove_sku(sku)
+        position = int(np.searchsorted(self.skus, sku))             # keep rows sorted by SKU id
+        self.skus.insert(position, sku)
+        for name in self.ARRAYS:
+            self.arrays[name] = np.insert(self.arrays[name], position, row[name].astype(np.float32), axis=0)
 
     def remove_sku(self, sku: str) -> int:
-        """Delete every row of a product; returns how many rows were removed."""
-        keep = np.array([s != sku for s in self.row_skus], dtype=bool)
-        removed = int((~keep).sum())
-        self.vectors = np.ascontiguousarray(self.vectors[keep])
-        self.row_skus = [s for s in self.row_skus if s != sku]
-        self._refresh()
-        return removed
+        """Delete the row of a product; returns 1 if it existed, else 0."""
+        if sku not in self.skus:
+            return 0
+        position = self.skus.index(sku)
+        del self.skus[position]
+        for name in self.ARRAYS:
+            self.arrays[name] = np.delete(self.arrays[name], position, axis=0)
+        return 1
 
     def without(self, skus) -> "GalleryIndex":
         """A copy of the index with some products removed (open-set protocol)."""
         drop = set(skus)
-        keep = np.array([s not in drop for s in self.row_skus], dtype=bool)
-        return GalleryIndex(self.vectors[keep], [s for s in self.row_skus if s not in drop], self.meta)
+        keep = np.array([s not in drop for s in self.skus], dtype=bool)
+        return GalleryIndex([s for s in self.skus if s not in drop],
+                            {name: self.arrays[name][keep] for name in self.ARRAYS}, self.meta)
 
     # ------------------------------------------------------------------ search
-    def similarities(self, queries: np.ndarray) -> np.ndarray:
-        """Cosine similarity of every query to every product -> ``[n_queries, n_products]``.
+    def block_slices(self) -> dict:
+        """Column range of every backbone inside ``vectors`` (blocks are stored side by side)."""
+        slices, start = {}, 0
+        for name, dim in zip(self.meta["backbones"], self.meta["block_dims"]):
+            slices[name] = slice(start, start + dim)
+            start += dim
+        return slices
 
-        With several rows per product the best row counts (maximum).
+    def similarities(self, query: dict, layout_weight: float = 0.0, hue_weight: float = 0.0) -> np.ndarray:
+        """Score of every query crop against every product -> ``[n_queries, n_products]``.
+
+        ``query`` comes from :func:`describe`.  Only the backbones the query was embedded with
+        are compared, so a method may use a subset of the backbones stored in the index.
         """
-        row_scores = queries.astype(np.float32) @ self.vectors.T          # [n, rows]
-        if len(self.row_skus) == len(self.skus):                          # one row per product
-            order = np.argsort(self.row_to_product)
-            return row_scores[:, order]
-        product_scores = np.full((len(queries), len(self.skus)), -1.0, dtype=np.float32)
-        np.maximum.at(product_scores, (slice(None), self.row_to_product), row_scores)
-        return product_scores
+        gallery_slices = self.block_slices()
+        scores = np.zeros((len(query["vectors"]), len(self.skus)), dtype=np.float32)
+        start = 0
+        for name, dim in zip(query["backbones"], query["block_dims"]):
+            scores += query["vectors"][:, start:start + dim] @ self.arrays["vectors"][:, gallery_slices[name]].T
+            start += dim                                                               # sum of cosine similarities
+        for begin in range(0, len(scores), 64):                                        # chunked to limit memory
+            chunk = slice(begin, begin + 64)
+            if layout_weight:
+                scores[chunk] += layout_weight * colour.layout_similarity(query["layout"][chunk], self.arrays["layout"])
+            if hue_weight:
+                scores[chunk] += hue_weight * colour.hue_similarity(query["hue"][chunk], self.arrays["hue"])
+        return scores
 
     # ------------------------------------------------------------------ disk
     def save(self, directory) -> None:
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
-        np.save(directory / "vectors.npy", self.vectors)
-        meta = dict(self.meta, rows=self.row_skus, products=len(self.skus), dim=int(self.vectors.shape[1]))
+        np.savez(directory / "index.npz", **self.arrays)
+        meta = dict(self.meta, skus=self.skus, products=len(self.skus), dim=int(self.arrays["vectors"].shape[1]))
         tmp = directory / "meta.json.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(meta, f)
@@ -118,11 +164,13 @@ class GalleryIndex:
         directory = Path(directory)
         with open(directory / "meta.json", "r", encoding="utf-8") as f:
             meta = json.load(f)
-        row_skus = meta.pop("rows")
-        return cls(np.load(directory / "vectors.npy"), row_skus, meta)
+        skus = meta.pop("skus")
+        with np.load(directory / "index.npz") as stored:
+            arrays = {name: stored[name] for name in cls.ARRAYS}
+        return cls(skus, arrays, meta)
 
     def memory_bytes(self) -> int:
-        return int(self.vectors.nbytes)
+        return int(sum(a.nbytes for a in self.arrays.values()))
 
 
 def top_k(scores: np.ndarray, skus: list[str], k: int):

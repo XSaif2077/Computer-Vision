@@ -1,0 +1,116 @@
+"""Detector evaluation: A1 (SKU-110K mAP@0.5), A2 (GP-180 proposal recall) and the inference-mode ablation."""
+from __future__ import annotations
+
+import copy
+
+import numpy as np
+
+from . import data
+from .config import path_of
+from .features import load_rgb
+from .metrics import average_precision, match_detections
+from .splits import load_split
+
+
+def sku110k_official_map(cfg: dict) -> dict:
+    """A1 with the standard Ultralytics validator on OUR fixed subset of the official test split."""
+    from ultralytics import YOLO
+
+    from .train import write_data_yaml
+
+    model = YOLO(str(path_of(cfg, "detector_weights")))
+    imgsz = int(cfg["detector"]["train"]["imgsz"])
+    metrics = model.val(data=str(write_data_yaml(cfg)), split="test", imgsz=imgsz, batch=8, conf=0.001, iou=0.6,
+                        max_det=int(cfg["detector"]["infer"]["max_det"]), workers=2, plots=False, verbose=False)
+    return {
+        "images": len(load_split(cfg, "sku110k_test_subset")), "imgsz": imgsz,
+        "map50": round(float(metrics.box.map50), 4), "map50_95": round(float(metrics.box.map), 4),
+        "precision": round(float(metrics.box.mp), 4), "recall": round(float(metrics.box.mr), 4),
+    }
+
+
+def _sku110k_ground_truth(cfg: dict, name: str, width: int, height: int) -> np.ndarray:
+    """Boxes of one SKU-110K image in pixels, read from its YOLO label file."""
+    label_file = path_of(cfg, "sku110k_root") / "labels" / (name.rsplit(".", 1)[0] + ".txt")
+    rows = np.loadtxt(label_file, ndmin=2)
+    xc, yc, w, h = rows[:, 1] * width, rows[:, 2] * height, rows[:, 3] * width, rows[:, 4] * height
+    return np.stack([xc - w / 2, yc - h / 2, xc + w / 2, yc + h / 2], axis=1)
+
+
+def variant(cfg: dict, **infer_overrides) -> dict:
+    """A copy of the config with some ``detector.infer`` values replaced."""
+    other = copy.deepcopy(cfg)
+    other["detector"]["infer"].update(infer_overrides)
+    return other
+
+
+INFERENCE_VARIANTS = {
+    "single 640": {"mode": "single", "imgsz": 640},
+    "single 960": {"mode": "single", "imgsz": 960},
+    "single 1280": {"mode": "single", "imgsz": 1280},
+    "multiscale 640+1280": {"mode": "multiscale", "scales": [640, 1280]},
+    "tiled 2x2 @960": {"mode": "tiled", "imgsz": 960, "tile_grid": [2, 2]},
+}
+
+
+def sku110k_mode_ablation(cfg: dict, n_images: int, log=print) -> dict:
+    """AP@0.5 of every inference mode on the first ``n_images`` of the fixed SKU-110K test subset.
+
+    Uses our own AP implementation (``metrics.average_precision``) because merged multi-pass
+    detections cannot go through the Ultralytics validator.
+    """
+    from .detector import ProductDetector
+
+    names = load_split(cfg, "sku110k_test_subset")[:n_images]
+    images_dir = path_of(cfg, "sku110k_root") / "images"
+    results = {}
+    for label, overrides in INFERENCE_VARIANTS.items():
+        detector = ProductDetector(variant(cfg, **overrides))
+        pooled_tp, pooled_scores, n_gt = [], [], 0
+        for name in names:
+            image = load_rgb(images_dir / name)
+            truth = _sku110k_ground_truth(cfg, name, image.shape[1], image.shape[0])
+            boxes, scores = detector.detect(image, conf=0.001)
+            tp, _ = match_detections(boxes, scores, truth, float(cfg["eval"]["iou_threshold"]))
+            pooled_tp.append(tp)
+            pooled_scores.append(scores)
+            n_gt += len(truth)
+        ap = average_precision(np.concatenate(pooled_tp), np.concatenate(pooled_scores), n_gt)
+        results[label] = {"ap50": round(ap, 4), "images": len(names)}
+        log(f"  SKU-110K {label}: AP@0.5 {ap:.4f}")
+    return results
+
+
+def gp180_ground_truth(record: dict) -> np.ndarray:
+    """Annotated boxes of a GP-180 image, clipped to the image, duplicates removed."""
+    boxes = [data.clip_box(o["box"], record["width"], record["height"]) for o in record["objects"]
+             if "duplicate_of" not in o]
+    return np.array(boxes, dtype=np.float32).reshape(-1, 4)
+
+
+def gp180_detections(cfg: dict, split: str, detector, conf: float, mode: str | None = None) -> dict:
+    """Run the detector once on every image of a split -> ``{image_id: (boxes, scores)}``."""
+    out = {}
+    for image_id in load_split(cfg, split):
+        record = data.load_record(path_of(cfg, "prepared_dir"), image_id)
+        image = load_rgb(path_of(cfg, "grocery_root") / record["image"])
+        out[image_id] = detector.detect(image, conf=conf, mode=mode)
+    return out
+
+
+def gp180_recall(cfg: dict, split: str, detections: dict, conf: float) -> dict:
+    """A2: fraction of annotated products covered by a detection with IoU >= 0.5 (scores >= ``conf``)."""
+    matched = total = n_detections = 0
+    per_image = {}
+    for image_id, (boxes, scores) in detections.items():
+        record = data.load_record(path_of(cfg, "prepared_dir"), image_id)
+        truth = gp180_ground_truth(record)
+        keep = scores >= conf
+        tp, _ = match_detections(boxes[keep], scores[keep], truth, float(cfg["eval"]["iou_threshold"]))
+        matched += int(tp.sum())
+        total += len(truth)
+        n_detections += int(keep.sum())
+        per_image[image_id] = {"ground_truth": len(truth), "matched": int(tp.sum()), "detections": int(keep.sum())}
+    return {"split": split, "conf": conf, "recall_pct": round(100.0 * matched / max(1, total), 2), "matched": matched,
+            "ground_truth": total, "detections_per_image": round(n_detections / max(1, len(detections)), 1),
+            "per_image": per_image}

@@ -41,6 +41,7 @@ gallery:
 sku110k:
   test_subset_size: 600                 # A1 needs >= 500 official-test images
   url: http://trax-geometry.s3.amazonaws.com/cvpr_challenge/SKU110K_fixed.tar.gz
+  train_max_side: 1280                  # stored size of train/val images (the originals are ~8 MP); 0 = keep
 
 # ----------------------------------------------------------------------------- F1 detector
 detector:
@@ -51,7 +52,7 @@ detector:
     epochs: 30                          # upper bound; `time_hours` stops training earlier
     time_hours: 1.70                    # hard budget (brief: detector training <= 2 GPU-hours)
     workers: 2
-    cache: disk                         # decode the large JPEGs once, not every epoch
+    cache: false
     patience: 100
   infer:
     mode: multiscale                    # single | multiscale | tiled   (chosen on validation, see tuned.yaml)
@@ -68,12 +69,13 @@ detector:
 
 # ----------------------------------------------------------------------------- F2/F3/F6 recognition
 recognition:
-  method: dinov2_vits14                 # main method (see `methods` below)
+  method: fusion                        # main method used by the audit pipeline (see `methods` below)
   top_k: 5
   batch_size: 32
   device: auto
   methods:
-    orb:                                # (a) classical local features - also the C5 baseline
+    # --- (a) classical local features - also the non-deep-learning baseline (C5)
+    orb:
       type: local
       detector: ORB
       n_features: 500
@@ -82,7 +84,7 @@ recognition:
       ransac_reproj_px: 5.0
       shortlist: 20                     # RANSAC verification only for the best candidates
       min_inliers: 8
-    sift:                               # optional stronger classical variant
+    sift:                               # optional stronger (and slower) classical variant
       type: local
       detector: SIFT
       n_features: 500
@@ -91,25 +93,58 @@ recognition:
       ransac_reproj_px: 5.0
       shortlist: 20
       min_inliers: 8
-    resnet50:                           # (b) CNN embedding (ImageNet supervised)
+    # --- (b) CNN embedding (ResNet-50, ImageNet supervised)
+    resnet50:
       type: global
-      backbone: resnet50
+      backbones: [resnet50]
       input_size: 224
       pad_to_square: true
-    dinov2_vits14:                      # (c) ViT self-supervised embedding
+    # --- (c) ViT embeddings.  `fusion` owns the index; the single-backbone methods reuse it.
+    fusion:                             # DINOv2 + CLIP + classical colour verification  (MAIN METHOD)
       type: global
-      backbone: dinov2_vits14
+      backbones: [dinov2_vits14, clip_vitb32]
       input_size: 224
       pad_to_square: true
-    dinov2_vitb14:
+      layout_weight: 1.0                # weight of the 8x8 Lab colour-layout similarity
+      hue_weight: 0.5                   # weight of the hue-histogram similarity
+      margin_weight: 1.0                # open-set confidence = best + margin_weight * (best - second best)
+    dinov2:                             # DINOv2 ViT-S/14 alone (self-supervised)
       type: global
-      backbone: dinov2_vitb14
+      index: fusion
+      backbones: [dinov2_vits14]
+    clip:                               # CLIP ViT-B/32 alone (vision-language)
+      type: global
+      index: fusion
+      backbones: [clip_vitb32]
+    dinov2_clip:                        # ablation: both embeddings, no colour verification, no margin
+      type: global
+      index: fusion
+      backbones: [dinov2_vits14, clip_vitb32]
+    dinov2_colour:                      # ablation: DINOv2 + colour verification, no CLIP
+      type: global
+      index: fusion
+      backbones: [dinov2_vits14]
+      layout_weight: 1.0
+      hue_weight: 0.5
+      margin_weight: 1.0
+    fusion_no_margin:                   # ablation: main scores, plain threshold on the best score
+      type: global
+      index: fusion
+      backbones: [dinov2_vits14, clip_vitb32]
+      layout_weight: 1.0
+      hue_weight: 0.5
+    fusion_noaug:                       # ablation: main method WITHOUT synthetic gallery views (own index)
+      type: global
+      backbones: [dinov2_vits14, clip_vitb32]
       input_size: 224
       pad_to_square: true
+      augment: false
+      layout_weight: 1.0
+      hue_weight: 0.5
+      margin_weight: 1.0
   augment:                              # synthetic views of the single studio image (brief: blur, colour jitter, perspective, glare)
     enabled: true
-    views: 4                            # synthetic views per product, in addition to the original
-    aggregate: mean                     # mean | max  (how the views of one product are combined)
+    views: 4                            # synthetic views per product, averaged with the original
     blur_sigma: [0.5, 2.0]
     brightness: 0.25
     contrast: 0.25
@@ -118,11 +153,8 @@ recognition:
     glare_prob: 0.5
     glare_strength: [0.25, 0.6]
   open_set:
-    threshold: 0.50                     # placeholder - replaced by the value tuned on validation (tuned.yaml)
+    threshold: 0.50                     # fallback only - per-method values tuned on validation live in tuned.yaml
     max_known_drop_pp: 3.0              # tuning constraint on validation (A4 allows 5 pp on test)
-  rerank:                               # optional geometric re-ranking of near-identical variants (F3)
-    enabled: false
-    top_n: 5
 
 # ----------------------------------------------------------------------------- F4 compliance
 rows:
@@ -132,7 +164,8 @@ rows:
 compliance:
   match_rule: verify                    # top1 | verify  (verify = planogram-aware check of the expected SKU)
   verify_top_k: 5                       # expected SKU must be among the k best matches ...
-  verify_margin: 0.05                   # ... and within this cosine margin of the best match
+  verify_margin: 0.10                   # ... and within this score margin of the best match
+  verify_min_score: -100.0              # ... and reach this absolute score (-100 = switched off)
   mismatch_penalty: 1.0
   gap_penalty: 2.0
 
@@ -147,7 +180,8 @@ eval:
   iou_threshold: 0.5
   latency_runs: 100                     # C9: >= 100 runs after warm-up
   latency_warmup: 10
-  failure_cases: 12                     # C7: >= 10
+  failure_cases: 12                     # C7: >= 10 (per failure type)
+  ablation_images: 200                  # SKU-110K test-subset images used for the inference-mode ablation
 
 demo:
   server_port: 7860

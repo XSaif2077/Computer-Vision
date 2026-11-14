@@ -1,0 +1,5 @@
+# Colab already ships torch, torchvision, numpy, opencv and pillow (CUDA builds) - do not replace them.
+ultralytics==8.4.212
+open_clip_torch==4.2.2
+gradio==6.32.0
+pytest

@@ -11,19 +11,20 @@ from .recognizer import Recognizer
 from .rows import group_rows
 
 
-def make_agree(cfg: dict, skus: list[str], scores: np.ndarray, observations: list[dict], threshold: float):
+def make_agree(cfg: dict, skus: list[str], scores: np.ndarray, observations: list[dict]):
     """Build the test "may detection k be the expected SKU?" used by the planogram alignment.
 
-    * ``top1``   - only if the expected SKU is the best match of the detection.
-    * ``verify`` - planogram-aware verification.  The planogram tells us which product
-      *should* be there, so we check that hypothesis directly: the expected SKU must be
-      in the gallery, pass the open-set threshold, be among the ``verify_top_k`` best
-      matches and score within ``verify_margin`` of the best match.  This forgives
-      confusions between near-identical packages without accepting clearly different ones.
+    * ``top1``   - only if the detection is a known product and its best match is the expected SKU.
+    * ``verify`` - planogram-aware verification.  The planogram tells us which product *should*
+      be there, so we test that hypothesis directly: the expected SKU must be in the gallery,
+      reach ``verify_min_score``, be among the ``verify_top_k`` best matches and score within
+      ``verify_margin`` of the best match.  This forgives a confusion between two almost
+      identical packages without accepting a clearly different product.
     """
     rule = cfg["compliance"]["match_rule"]
     column = {sku: j for j, sku in enumerate(skus)}
     top_k, margin = int(cfg["compliance"]["verify_top_k"]), float(cfg["compliance"]["verify_margin"])
+    min_score = float(cfg["compliance"]["verify_min_score"])
 
     def agree(expected_sku: str, k: int) -> bool:
         obs = observations[k]
@@ -33,7 +34,7 @@ def make_agree(cfg: dict, skus: list[str], scores: np.ndarray, observations: lis
             return False
         expected_score = float(scores[k, column[expected_sku]])
         rank = 1 + int((scores[k] > expected_score).sum())
-        return expected_score >= threshold and rank <= top_k and expected_score >= obs["score"] - margin
+        return expected_score >= min_score and rank <= top_k and expected_score >= obs["score"] - margin
 
     return agree
 
@@ -82,8 +83,7 @@ class ShelfAuditor:
     def compare(self, observed: dict, planogram: dict) -> dict:
         """Align an already observed shelf with a planogram (cheap: no neural network runs here)."""
         start = time.perf_counter()
-        agree = make_agree(self.cfg, self.recognizer.skus, observed["scores"], observed["observations"],
-                           self.recognizer.threshold)
+        agree = make_agree(self.cfg, self.recognizer.skus, observed["scores"], observed["observations"])
         report = audit_planogram(planogram, observed["observations"], observed["rows"], agree,
                                  float(self.cfg["compliance"]["mismatch_penalty"]),
                                  float(self.cfg["compliance"]["gap_penalty"]))

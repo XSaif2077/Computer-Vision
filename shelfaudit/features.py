@@ -19,9 +19,12 @@ import numpy as np
 import torch
 from PIL import Image, ImageOps
 
-IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-PAD_COLOUR = tuple(int(round(255 * m)) for m in IMAGENET_MEAN)  # becomes ~0 after normalisation
+# per-channel normalisation each network was trained with
+NORMALISATION = {
+    "imagenet": (np.array([0.485, 0.456, 0.406], np.float32), np.array([0.229, 0.224, 0.225], np.float32)),
+    "clip": (np.array([0.48145466, 0.4578275, 0.40821073], np.float32),
+             np.array([0.26862954, 0.26130258, 0.27577711], np.float32)),
+}
 
 
 # --------------------------------------------------------------------------- image helpers
@@ -48,7 +51,7 @@ def pick_device(name: str = "auto") -> str:
     return "cuda:0" if str(name) == "0" else str(name)
 
 
-def letterbox_square(image: np.ndarray, size: int, pad: bool) -> np.ndarray:
+def letterbox_square(image: np.ndarray, size: int, pad: bool, fill=(124, 116, 104)) -> np.ndarray:
     """Resize to ``size x size``.  With ``pad`` the aspect ratio is kept and the rest is filled."""
     h, w = image.shape[:2]
     if pad:
@@ -56,7 +59,7 @@ def letterbox_square(image: np.ndarray, size: int, pad: bool) -> np.ndarray:
         new_w, new_h = max(1, round(w * scale)), max(1, round(h * scale))
         interpolation = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
         resized = cv2.resize(image, (new_w, new_h), interpolation=interpolation)
-        canvas = np.full((size, size, 3), PAD_COLOUR, dtype=np.uint8)
+        canvas = np.full((size, size, 3), fill, dtype=np.uint8)
         top, left = (size - new_h) // 2, (size - new_w) // 2
         canvas[top:top + new_h, left:left + new_w] = resized
         return canvas
@@ -77,6 +80,11 @@ def load_backbone(name: str, device: str):
         repo = os.environ.get("DINOV2_REPO", "facebookresearch/dinov2:main")
         source = "local" if os.path.isdir(repo) else "github"
         model = torch.hub.load(repo, name, source=source, trust_repo=True, verbose=False)
+    elif name == "clip_vitb32":
+        import open_clip
+
+        clip = open_clip.create_model("ViT-B-32-quickgelu", pretrained="openai")   # original OpenAI CLIP weights
+        model = clip.visual                                                        # image tower only, 512-d output
     else:
         raise ValueError(f"unknown backbone: {name!r}")
     for parameter in model.parameters():
@@ -85,34 +93,51 @@ def load_backbone(name: str, device: str):
 
 
 class Embedder:
-    """Turns RGB images (numpy arrays) into L2-normalised embedding vectors."""
+    """Turns RGB images (numpy arrays) into L2-normalised embedding vectors.
 
-    def __init__(self, backbone: str, input_size: int = 224, pad_to_square: bool = True,
+    Several backbones can be used at once: each one produces a unit-length vector and the
+    vectors are concatenated.  The dot product of two concatenated vectors is then simply the
+    SUM of the cosine similarities of the individual backbones.
+    """
+
+    def __init__(self, backbones, input_size: int = 224, pad_to_square: bool = True,
                  device: str = "auto", batch_size: int = 32):
-        self.backbone_name = backbone
+        self.backbone_names = [backbones] if isinstance(backbones, str) else list(backbones)
         self.input_size = int(input_size)
         self.pad_to_square = bool(pad_to_square)
         self.device = pick_device(device)
         self.batch_size = int(batch_size)
-        self.model = load_backbone(backbone, self.device)
+        self.models = [load_backbone(name, self.device) for name in self.backbone_names]
+        self.norms = [NORMALISATION["clip" if name.startswith("clip") else "imagenet"] for name in self.backbone_names]
+        self.block_dims: list[int] = []          # length of each backbone's vector (filled on first use)
 
-    def preprocess(self, image: np.ndarray) -> np.ndarray:
-        square = letterbox_square(image, self.input_size, self.pad_to_square)
-        x = (square.astype(np.float32) / 255.0 - IMAGENET_MEAN) / IMAGENET_STD
-        return x.transpose(2, 0, 1)  # HWC -> CHW
+    def preprocess(self, image: np.ndarray, mean: np.ndarray, std: np.ndarray) -> np.ndarray:
+        fill = tuple(int(round(255 * m)) for m in mean)                 # padding becomes ~0 after normalisation
+        square = letterbox_square(image, self.input_size, self.pad_to_square, fill)
+        return ((square.astype(np.float32) / 255.0 - mean) / std).transpose(2, 0, 1)   # HWC -> CHW
 
     @torch.inference_mode()
     def embed(self, images: list[np.ndarray]) -> np.ndarray:
         """``images``: list of RGB uint8 arrays of any size -> float32 array ``[n, dim]``."""
-        if not images:
-            return np.zeros((0, 1), dtype=np.float32)
-        chunks = []
-        for start in range(0, len(images), self.batch_size):
-            batch = np.stack([self.preprocess(im) for im in images[start:start + self.batch_size]])
-            features = self.model(torch.from_numpy(batch).to(self.device))  # DINOv2: CLS token, ResNet: pooled
-            features = torch.nn.functional.normalize(features.float(), dim=1)
-            chunks.append(features.cpu().numpy())
-        return np.concatenate(chunks).astype(np.float32)
+        blocks = []
+        for model, (mean, std) in zip(self.models, self.norms):
+            chunks = []
+            for start in range(0, len(images), self.batch_size):
+                batch = np.stack([self.preprocess(im, mean, std) for im in images[start:start + self.batch_size]])
+                features = model(torch.from_numpy(batch).to(self.device))   # DINOv2/CLIP: CLS vector, ResNet: pooled
+                chunks.append(torch.nn.functional.normalize(features.float(), dim=1).cpu().numpy())
+            blocks.append(np.concatenate(chunks) if chunks else np.zeros((0, 1), np.float32))
+        self.block_dims = [b.shape[1] for b in blocks]
+        return np.concatenate(blocks, axis=1).astype(np.float32)
+
+    def renormalise(self, vectors: np.ndarray) -> np.ndarray:
+        """Give every backbone block unit length again (needed after averaging several views)."""
+        out, start = vectors.copy(), 0
+        for dim in self.block_dims:
+            block = out[:, start:start + dim]
+            block /= np.linalg.norm(block, axis=1, keepdims=True) + 1e-12
+            start += dim
+        return out
 
 
 # --------------------------------------------------------------------------- synthetic gallery views

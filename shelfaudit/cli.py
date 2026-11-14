@@ -183,6 +183,47 @@ def cmd_inject(cfg, args):
         print(f"  remove: row {t['row']} lost its slot {t['origin']} ({t['sku']})")
 
 
+def cmd_prepare_sku110k(cfg, args):
+    """Download SKU-110K (about 12 GB) and convert its annotations to YOLO labels."""
+    from .train import prepare_sku110k
+
+    for split, info in prepare_sku110k(cfg).items():
+        print(f"SKU-110K {split}: {info['images']} images, {info['boxes']} boxes")
+
+
+def cmd_train(cfg, args):
+    """F1: fine-tune the product detector on SKU-110K within the configured GPU-time budget."""
+    from .train import train_detector
+
+    record = train_detector(cfg)
+    print(f"detector trained for {record['train_hours']:.2f} h in total -> {record['weights']}")
+
+
+def cmd_tune(cfg, args):
+    """Choose every threshold on the VALIDATION split and write configs/tuned.yaml (C4)."""
+    from .evaluate import run_tune
+
+    run_tune(cfg, skip_local=args.skip_local)
+    print("validation tuning finished -> configs/tuned.yaml, results/tuning_validation.json")
+
+
+def cmd_evaluate(cfg, args):
+    """Reproduce every reported number on the TEST split -> results/*.json and results/summary.md."""
+    from .evaluate import run_evaluate
+
+    rows = run_evaluate(cfg, args.stages.split(","), skip_local=args.skip_local)
+    print()
+    for key, row in rows.items():
+        print(f"{key}  {row['status']:12s} {row['measured']}")
+
+
+def cmd_demo(cfg, args):
+    """C11: launch the live demo (Gradio)."""
+    from .app import launch
+
+    launch(cfg)
+
+
 # --------------------------------------------------------------------------- parser
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="shelfaudit", description=__doc__,
@@ -238,6 +279,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gallery-catalogue", action="store_true",
                    help="allow inserted products from the whole gallery when the planogram has too few SKUs")
     p.set_defaults(func=cmd_inject)
+
+    p = sub.add_parser("prepare-sku110k", help="download + convert SKU-110K (needed for training and A1 only)")
+    p.set_defaults(func=cmd_prepare_sku110k)
+
+    p = sub.add_parser("train", help="F1: fine-tune the detector on SKU-110K (GPU, <= 2 h)")
+    p.set_defaults(func=cmd_train)
+
+    p = sub.add_parser("tune", help="choose thresholds on the validation split -> configs/tuned.yaml")
+    p.add_argument("--skip-local", action="store_true", help="skip the slow ORB baseline")
+    p.set_defaults(func=cmd_tune)
+
+    p = sub.add_parser("evaluate", help="reproduce every reported number on the test split")
+    p.add_argument("--stages", default="all",
+                   help="comma list of: recognition, detector, compliance, latency, failures (default: all)")
+    p.add_argument("--skip-local", action="store_true", help="skip the slow ORB baseline")
+    p.set_defaults(func=cmd_evaluate)
+
+    p = sub.add_parser("demo", help="C11: launch the live demo in the browser")
+    p.set_defaults(func=cmd_demo)
     return parser
 
 
