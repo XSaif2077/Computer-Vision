@@ -42,15 +42,22 @@ def _methods(cfg: dict, names: list[str], include_local: bool) -> list[str]:
 
 
 # =========================================================================== tune (validation only)
-def run_tune(cfg: dict, skip_local: bool = False) -> dict:
+def _method_list(cfg: dict, methods: list[str] | None, skip_local: bool) -> list[str]:
+    """Methods to process: the requested ones (default: all of F2 + ablations), main method always included."""
+    names = list(methods) if methods else list(dict.fromkeys(F2_METHODS + ABLATION_METHODS))
+    if cfg["recognition"]["method"] not in names:
+        names.append(cfg["recognition"]["method"])
+    return _methods(cfg, names, not skip_local)
+
+
+def run_tune(cfg: dict, skip_local: bool = False, methods: list[str] | None = None) -> dict:
     verify_splits(cfg)
     results_dir = path_of(cfg, "results_dir")
     summary = {}
 
     # ---- 1) open-set threshold of every recognition method
     log("tuning open-set thresholds on the validation split ...")
-    methods = _methods(cfg, sorted(set(F2_METHODS + ABLATION_METHODS)), not skip_local)
-    recognition = evalrec.tune_recognition(cfg, methods, log)
+    recognition = evalrec.tune_recognition(cfg, _method_list(cfg, methods, skip_local), log)
     save_tuned(cfg, {"recognition": {"open_set": {"thresholds": recognition["thresholds"]}}}, "open-set thresholds")
     summary["recognition"] = recognition
 
@@ -71,7 +78,7 @@ def run_tune(cfg: dict, skip_local: bool = False) -> dict:
             recall = evaldet.gp180_recall(cfg, "gp180_val", found, conf=0.25)
             mode_results[label] = {k: recall[k] for k in ("recall_pct", "detections_per_image")}
             log(f"  {label}: recall {recall['recall_pct']:.1f} %, {recall['detections_per_image']} boxes/image")
-            if best is None or recall["recall_pct"] > best[0]:
+            if best is None or recall["recall_pct"] > best[0]:      # highest validation recall wins
                 best = (recall["recall_pct"], label, overrides, found)
         save_tuned(cfg, {"detector": {"infer": dict(best[2])}}, f"detector mode = {best[1]}")
         summary["detector_mode"] = {"chosen": best[1], "validation": mode_results}
@@ -112,7 +119,7 @@ def run_tune(cfg: dict, skip_local: bool = False) -> dict:
 
 
 # =========================================================================== evaluate (test split)
-def run_evaluate(cfg: dict, stages: list[str], skip_local: bool = False) -> dict:
+def run_evaluate(cfg: dict, stages: list[str], skip_local: bool = False, methods: list[str] | None = None) -> dict:
     verify_splits(cfg)
     results_dir = path_of(cfg, "results_dir")
     results_dir.mkdir(parents=True, exist_ok=True)
@@ -124,9 +131,8 @@ def run_evaluate(cfg: dict, stages: list[str], skip_local: bool = False) -> dict
 
     if stage("recognition"):
         log("== recognition on ground-truth test crops (A3, A4, F2) ==")
-        methods = _methods(cfg, sorted(set(F2_METHODS + ABLATION_METHODS), key=(F2_METHODS + ABLATION_METHODS).index),
-                           not skip_local)
-        evalrec.save_json(evalrec.evaluate_recognition(cfg, methods, "gp180_test", log), results_dir / "recognition.json")
+        evalrec.save_json(evalrec.evaluate_recognition(cfg, _method_list(cfg, methods, skip_local), "gp180_test", log),
+                          results_dir / "recognition.json")
 
     from .pipeline import ShelfAuditor
 
@@ -185,10 +191,10 @@ def run_evaluate(cfg: dict, stages: list[str], skip_local: bool = False) -> dict
     if stage("latency"):
         log("== latency (A6, C9) ==")
         out = {"hardware": evallat.hardware(), "runs": int(cfg["eval"]["latency_runs"])}
-        methods = _methods(cfg, F2_METHODS, not skip_local)
+        latency_methods = [m for m in _method_list(cfg, methods, skip_local) if m in F2_METHODS + [cfg["recognition"]["method"]]]
         for label, device in ([("gpu", "0")] if gpu else []) + [("cpu", "cpu")]:
             device_cfg = evallat.on_device(cfg, device)
-            out[f"crop_{label}"] = evallat.crop_latency(device_cfg, methods)
+            out[f"crop_{label}"] = evallat.crop_latency(device_cfg, latency_methods)
             if has_detector(cfg):
                 out[f"pipeline_{label}"] = evallat.pipeline_latency(device_cfg)
                 log(f"  pipeline on {label}: mean {out[f'pipeline_{label}']['mean_ms']:.0f} ms, "

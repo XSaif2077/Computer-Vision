@@ -203,7 +203,7 @@ def cmd_tune(cfg, args):
     """Choose every threshold on the VALIDATION split and write configs/tuned.yaml (C4)."""
     from .evaluate import run_tune
 
-    run_tune(cfg, skip_local=args.skip_local)
+    run_tune(cfg, skip_local=args.skip_local, methods=args.methods.split(",") if args.methods else None)
     print("validation tuning finished -> configs/tuned.yaml, results/tuning_validation.json")
 
 
@@ -211,7 +211,8 @@ def cmd_evaluate(cfg, args):
     """Reproduce every reported number on the TEST split -> results/*.json and results/summary.md."""
     from .evaluate import run_evaluate
 
-    rows = run_evaluate(cfg, args.stages.split(","), skip_local=args.skip_local)
+    rows = run_evaluate(cfg, args.stages.split(","), skip_local=args.skip_local,
+                        methods=args.methods.split(",") if args.methods else None)
     print()
     for key, row in rows.items():
         print(f"{key}  {row['status']:12s} {row['measured']}")
@@ -288,12 +289,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("tune", help="choose thresholds on the validation split -> configs/tuned.yaml")
     p.add_argument("--skip-local", action="store_true", help="skip the slow ORB baseline")
+    p.add_argument("--methods", help="comma list of recognition methods (default: all)")
     p.set_defaults(func=cmd_tune)
 
     p = sub.add_parser("evaluate", help="reproduce every reported number on the test split")
     p.add_argument("--stages", default="all",
                    help="comma list of: recognition, detector, compliance, latency, failures (default: all)")
     p.add_argument("--skip-local", action="store_true", help="skip the slow ORB baseline")
+    p.add_argument("--methods", help="comma list of recognition methods (default: all)")
     p.set_defaults(func=cmd_evaluate)
 
     p = sub.add_parser("demo", help="C11: launch the live demo in the browser")

@@ -54,10 +54,11 @@ detector:
     workers: 2
     cache: false
     patience: 100
+    close_mosaic: 1                     # keep mosaic augmentation on until the last epoch (short schedule)
   infer:
     mode: multiscale                    # single | multiscale | tiled   (chosen on validation, see tuned.yaml)
     imgsz: 960                          # network input size for `single`
-    scales: [640, 1280]                 # network input sizes merged by `multiscale`
+    scales: [320, 640, 1280]            # network input sizes merged by `multiscale`
     tile_grid: [2, 2]                   # tiles per axis for `tiled` (a full-image pass is always added)
     tile_overlap: 0.25
     conf: 0.25                          # confidence threshold used by the audit pipeline
@@ -65,7 +66,6 @@ detector:
     containment: 0.80                   # drop a box if this fraction of it lies inside a higher-scoring box
     max_det: 1000                       # dense shelves hold several hundred facings
     device: auto                        # auto | cpu | 0
-    half: false
 
 # ----------------------------------------------------------------------------- F2/F3/F6 recognition
 recognition:

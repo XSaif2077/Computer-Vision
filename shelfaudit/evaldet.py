@@ -44,11 +44,15 @@ def variant(cfg: dict, **infer_overrides) -> dict:
     return other
 
 
+# Candidate inference settings.  Small network inputs suit large close-up products (GP-180),
+# large inputs and tiles suit the small products of dense shelves (SKU-110K).
 INFERENCE_VARIANTS = {
+    "single 320": {"mode": "single", "imgsz": 320},
     "single 640": {"mode": "single", "imgsz": 640},
     "single 960": {"mode": "single", "imgsz": 960},
     "single 1280": {"mode": "single", "imgsz": 1280},
-    "multiscale 640+1280": {"mode": "multiscale", "scales": [640, 1280]},
+    "multiscale 320+640": {"mode": "multiscale", "scales": [320, 640]},
+    "multiscale 320+640+1280": {"mode": "multiscale", "scales": [320, 640, 1280]},
     "tiled 2x2 @960": {"mode": "tiled", "imgsz": 960, "tile_grid": [2, 2]},
 }
 

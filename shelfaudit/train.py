@@ -160,6 +160,7 @@ def train_detector(cfg: dict) -> dict:
             data=str(write_data_yaml(cfg)), imgsz=int(settings["imgsz"]), batch=int(settings["batch"]),
             epochs=int(settings["epochs"]), time=remaining,            # `time` (hours) stops training on budget
             workers=int(settings["workers"]), cache=settings["cache"], patience=int(settings["patience"]),
+            close_mosaic=int(settings["close_mosaic"]),
             seed=int(cfg["seed"]), single_cls=True, max_det=int(cfg["detector"]["infer"]["max_det"]),
             project=str(runs_dir), name="detector", exist_ok=True, plots=True)
         note_progress()

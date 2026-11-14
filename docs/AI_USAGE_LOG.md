@@ -1,0 +1,52 @@
+# AI-usage log (requirement C13)
+
+Coding agents and LLMs are permitted by the brief (C1). This log records honestly what was delegated,
+what failed, and what the team verified or changed. **Team: fill in the last section before submission.**
+
+## 1. Tools used
+
+| Tool | Used for | Kept? |
+|---|---|---|
+| ChatGPT (one prompt) | A first roadmap of the project | Not used for code. Its roadmap was read by the coding agent only. |
+| Gemini (one prompt) | A second roadmap | Not used for code. |
+| Claude (Anthropic, agentic session with access to the project folder) | Reading the brief, inspecting the dataset, writing all code in this repository, running the CPU experiments, drafting the documentation and report | Yes - see below |
+
+## 2. What was delegated to the coding agent
+
+* Reading the brief and turning F1-F7, A1-A6 and C1-C14 into a work plan.
+* Inspecting the downloaded Grocery Products archive and working out the file formats
+  (`bb/*.csv` corner-point boxes, `planos/*.json` neighbour graphs with Italian keys).
+* Design and implementation of every module in `shelfaudit/`, the unit tests, the Colab notebook,
+  the Gradio demo and the documentation.
+* Running the CPU-only experiments (recognition, open-set, compliance with ground-truth boxes).
+* Drafting the report from the measured result files.
+
+## 3. What went wrong or had to be corrected (kept on purpose)
+
+| # | Problem | How it was noticed | What was done |
+|---|---|---|---|
+| 1 | The official GP-180 download (University of Bologna server) could not be reached. | Connection refused from two machines. | The annotations shipped inside the Grocery Products archive (`bb/`, `planos/`) were used instead. The brief says 70 images; the archive holds 74 annotation files of the final batch, 72 with a consistent planogram. We use 20 val / 50 test and keep 2 spare. |
+| 2 | 104 of 939 GP-180 instances reference studio images that are not in the official 3,235-image list (`TrainingFiles.txt`). | Cross-check of labels against the list. | The gallery is every Food reference image in the archive outside the `original(s)` folders (3,286 images). |
+| 3 | The first idea for open-set rejection (one cosine threshold on DINOv2 similarity) rejected only about 20 % of unknown products on validation. | Validation experiment. | Looked at the failures: unknown products were matched to flavour variants in other colours. Added classical colour verification, CLIP and a margin-based confidence (validation only). |
+| 4 | Squashing crops to a square lost 7 points of top-1 against padding. | Validation experiment. | Crops are padded to a square. |
+| 5 | The first violation generator allowed several edits per shelf row; a removal next to an insertion is then indistinguishable from "everything shifted by one", so the expected answer was not unique. | A unit test with a perfect observer failed in 2 of 300 random planograms. | At most one edit per row; 2,000 random planograms now pass. |
+| 6 | Gap penalty 1 in the sequence alignment reported a swapped pair as "one missing + one extra". | Hand-worked example while designing the unit tests. | Gap penalty 2, mismatch penalty 1. |
+| 7 | The built-in image cache of the detector library stores full-resolution arrays (about 200 GB for SKU-110K). | Reading the library source before the first GPU run. | Training images are shrunk once to 1280 px while downloading. |
+| 8 | CLIP was first loaded with the wrong activation variant (a library warning about QuickGELU). | Warning in the log. | Use the `ViT-B-32-quickgelu` definition that matches the OpenAI weights. |
+| 9 | A two-point test of our AP function expected 1.0 and 0.5. | Unit test failed (0.995 and 0.625). | The function follows the 101-point interpolated convention of the detector library, so the test was corrected, not the function. |
+
+## 4. What the agent could NOT do
+
+* It has no GPU. Detector training and every number that needs the trained detector or a T4
+  (A1, A2, A5 full pipeline, A6) come from the Colab notebook run by the team.
+* It cannot judge the result of the live demo on the viva machine.
+
+## 5. What the team verified or changed (TO BE COMPLETED BY THE TEAM)
+
+- [ ] Ran `python -m pytest -q` locally: ___ tests passed on ___ (date).
+- [ ] Ran the Colab notebook end to end on a T4; `results/summary.md` matches the numbers in the report.
+- [ ] Checked `splits/SHA256SUMS.txt` with `python -m shelfaudit splits`.
+- [ ] Read every module with `docs/VIVA_GUIDE.md` and can explain it. Notes on what we changed:
+  - ...
+- [ ] Looked at the failure-case images and agree with the grouping in the report (or changed it):
+  - ...

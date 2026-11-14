@@ -83,7 +83,7 @@ class ProductDetector:
         result = self.model.predict(
             image_rgb[:, :, ::-1],              # Ultralytics expects BGR for numpy input
             imgsz=int(imgsz), conf=float(conf), iou=float(self.cfg["nms_iou"]), max_det=int(self.cfg["max_det"]),
-            device=self.device, half=bool(self.cfg.get("half", False)), verbose=False)[0]
+            device=self.device, verbose=False)[0]
         return (result.boxes.xyxy.cpu().numpy().astype(np.float32),
                 result.boxes.conf.cpu().numpy().astype(np.float32))
 
