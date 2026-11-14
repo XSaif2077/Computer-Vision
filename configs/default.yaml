@@ -134,7 +134,7 @@ compliance:
   verify_top_k: 5                       # expected SKU must be among the k best matches ...
   verify_margin: 0.05                   # ... and within this cosine margin of the best match
   mismatch_penalty: 1.0
-  gap_penalty: 1.0
+  gap_penalty: 2.0
 
 # ----------------------------------------------------------------------------- F5 violation injection
 violations:

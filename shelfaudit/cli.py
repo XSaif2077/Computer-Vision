@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
+import time
 from pathlib import Path
 
 from .config import load_config, path_of
@@ -45,6 +47,142 @@ def cmd_splits(cfg, args):
         print(f"  {digest}  {name}")
 
 
+def _products(cfg) -> dict:
+    """SKU id -> reference image path for the whole gallery category."""
+    from . import data
+
+    return data.list_gallery(path_of(cfg, "grocery_root"), cfg["gallery"]["category"],
+                             cfg["gallery"]["exclude_dir_regex"])
+
+
+def _built_methods(cfg) -> list[str]:
+    """Recognition methods whose gallery index exists on disk."""
+    index_dir = path_of(cfg, "index_dir")
+    return [m for m in cfg["recognition"]["methods"] if (index_dir / m / "meta.json").exists()]
+
+
+def cmd_index(cfg, args):
+    """Build the gallery index (one studio image per product) from scratch."""
+    from .recognizer import Recognizer
+
+    products = _products(cfg)
+    for method in (args.method or [cfg["recognition"]["method"]]):
+        start = time.perf_counter()
+        recognizer = Recognizer(cfg, method).build(
+            products, progress=lambda done, total: print(f"  [{method}] {done}/{total}", flush=True))
+        recognizer.save()
+        print(f"indexed {len(recognizer.skus)} products with {method} in {time.perf_counter() - start:.1f} s "
+              f"({recognizer.index.memory_bytes() / 1e6:.1f} MB) -> {recognizer.index_dir}")
+
+
+def cmd_add_sku(cfg, args):
+    """F6: make one product recognisable from a single reference image - no retraining."""
+    from .recognizer import Recognizer
+
+    start = time.perf_counter()
+    image = Path(args.image) if args.image else _products(cfg).get(args.sku)
+    if image is None or not Path(image).exists():
+        raise SystemExit(f"reference image not found for {args.sku}; pass --image PATH")
+    methods = args.method or _built_methods(cfg)
+    if not methods:
+        raise SystemExit("no gallery index found; run `python -m shelfaudit index` first")
+    for method in methods:
+        recognizer = Recognizer(cfg, method).load()
+        recognizer.add_sku(args.sku, image)
+        recognizer.save()
+        print(f"  [{method}] {args.sku} indexed; gallery now holds {len(recognizer.skus)} products")
+    print(f"add-sku finished in {time.perf_counter() - start:.2f} s (including model loading)")
+
+
+def cmd_remove_sku(cfg, args):
+    """Remove products from the gallery index (they become 'unknown' to the system)."""
+    from .recognizer import Recognizer
+
+    methods = args.method or _built_methods(cfg)
+    for method in methods:
+        recognizer = Recognizer(cfg, method).load()
+        for sku in args.sku:
+            removed = recognizer.remove_sku(sku)
+            print(f"  [{method}] {sku}: {'removed' if removed else 'was not in the gallery'}")
+        recognizer.save()
+        print(f"  [{method}] gallery now holds {len(recognizer.skus)} products")
+
+
+def cmd_list_skus(cfg, args):
+    """List the SKU ids currently in the gallery index (optionally filtered)."""
+    from .recognizer import Recognizer
+
+    recognizer = Recognizer(cfg, args.method[0] if args.method else None).load()
+    skus = [s for s in recognizer.skus if not args.contains or args.contains.lower() in s.lower()]
+    print("\n".join(skus))
+    print(f"# {len(skus)} of {len(recognizer.skus)} products", file=sys.stderr)
+
+
+def _resolve_image_and_planogram(cfg, args):
+    """Accept either a GP-180 image id (s2_10) or explicit --image / --planogram paths."""
+    from . import data
+    from .features import load_rgb
+
+    record = None
+    if args.image_id:
+        record = data.load_record(path_of(cfg, "prepared_dir"), args.image_id)
+        image_path = path_of(cfg, "grocery_root") / record["image"]
+    else:
+        image_path = Path(args.image)
+    planogram = data.load_planogram(args.planogram) if args.planogram else (record or {}).get("planogram")
+    if planogram is None:
+        raise SystemExit("no planogram: pass --planogram FILE (or an image id that has one)")
+    return load_rgb(image_path), planogram, record, image_path
+
+
+def cmd_audit(cfg, args):
+    """F4 + F7: audit one shelf photo against a planogram; writes annotated image, JSON and CSV."""
+    from .pipeline import ShelfAuditor
+    from .report import save_report
+
+    image, planogram, record, image_path = _resolve_image_and_planogram(cfg, args)
+    auditor = ShelfAuditor(cfg)
+    boxes = [o["box"] for o in record["objects"]] if (args.gt_boxes and record) else None
+    report = auditor.audit(image, planogram, boxes=boxes)
+    report["image"] = str(image_path)
+    stem = args.image_id or image_path.stem
+    paths = save_report(report, image, args.out, stem)
+    s = report["summary"]
+    print(f"compliance {s['compliance_pct']:.1f} %  |  slots {s['slots']}: correct {s['correct']}, misplaced "
+          f"{s['misplaced']}, missing {s['missing']}, unknown {s['unknown']}  |  extra detections {s['extra']}")
+    for slot in report["slots"]:
+        if slot["status"] != "correct":
+            print(f"  row {slot['row']} slot {slot['position']}: expected {slot['expected']} -> {slot['status'].upper()}"
+                  + (f" (found {slot['observed']})" if slot["observed"] else ""))
+    print(f"time: {report['timing']['total_ms']:.0f} ms   outputs: {paths['image']}, {paths['json']}, {paths['csv']}")
+
+
+def cmd_inject(cfg, args):
+    """F5: write a violation-injected copy of a planogram together with the list of edits."""
+    from . import data
+    from .violations import inject_violations
+
+    if args.image_id:
+        planogram = data.load_record(path_of(cfg, "prepared_dir"), args.image_id)["planogram"]
+    else:
+        planogram = data.load_planogram(args.planogram)
+    seed = args.seed if args.seed is not None else f"{cfg['seed']}:{args.image_id or Path(args.planogram).stem}"
+    edited, truth = inject_violations(planogram, seed, cfg["violations"]["rate_range"], cfg["violations"]["kinds"],
+                                      sorted(_products(cfg)) if args.gallery_catalogue else None)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(edited, f, indent=1)
+    with open(out.with_suffix(".truth.json"), "w", encoding="utf-8") as f:
+        json.dump(truth, f, indent=1)
+    changed = [t for t in truth["slots"] if t["kind"] != "unchanged"]
+    print(f"injected {truth['violations']} violated slot(s) (rate {truth['rate']:.0%}, seed {seed!r}) -> {out}")
+    for t in changed:
+        print(f"  {t['kind']}: row {t['row']} slot {t['position']} now expects {edited['rows'][t['row']][t['position']]}")
+    for t in truth["removed"]:
+        print(f"  remove: row {t['row']} lost its slot {t['origin']} ({t['sku']})")
+
+
 # --------------------------------------------------------------------------- parser
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="shelfaudit", description=__doc__,
@@ -62,6 +200,44 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true", help="overwrite existing lists")
     p.add_argument("--sku110k-root", default=None, help="SKU-110K folder, to draw the test subset")
     p.set_defaults(func=cmd_splits)
+
+    method_help = "recognition method (repeatable); default: the main method / every built index"
+    p = sub.add_parser("index", help="build the gallery index from the reference images")
+    p.add_argument("--method", action="append", help=method_help)
+    p.set_defaults(func=cmd_index)
+
+    p = sub.add_parser("add-sku", help="F6: index one reference image so the product becomes recognisable")
+    p.add_argument("sku", help="SKU id, e.g. Food/Tea/44")
+    p.add_argument("--image", help="reference image (default: the dataset image of that SKU)")
+    p.add_argument("--method", action="append", help=method_help)
+    p.set_defaults(func=cmd_add_sku)
+
+    p = sub.add_parser("remove-sku", help="remove products from the gallery index")
+    p.add_argument("sku", nargs="+", help="one or more SKU ids")
+    p.add_argument("--method", action="append", help=method_help)
+    p.set_defaults(func=cmd_remove_sku)
+
+    p = sub.add_parser("list-skus", help="list the SKU ids in the gallery index")
+    p.add_argument("--contains", help="only ids containing this text")
+    p.add_argument("--method", action="append", help=method_help)
+    p.set_defaults(func=cmd_list_skus)
+
+    p = sub.add_parser("audit", help="audit a shelf image against a planogram (annotated image + JSON + CSV)")
+    p.add_argument("image_id", nargs="?", help="GP-180 image id such as s2_10 (uses its image and planogram)")
+    p.add_argument("--image", help="path of any shelf photo")
+    p.add_argument("--planogram", help="planogram JSON file (overrides the dataset planogram)")
+    p.add_argument("--out", default="outputs", help="output folder")
+    p.add_argument("--gt-boxes", action="store_true", help="use the annotated boxes instead of the detector")
+    p.set_defaults(func=cmd_audit)
+
+    p = sub.add_parser("inject", help="F5: create a violation-injected planogram with known answers")
+    p.add_argument("image_id", nargs="?", help="GP-180 image id whose planogram is edited")
+    p.add_argument("--planogram", help="planogram JSON file to edit instead")
+    p.add_argument("--out", required=True, help="output planogram file (.json); a .truth.json is written next to it")
+    p.add_argument("--seed", default=None, help="seed of this injection (default: derived from the config seed)")
+    p.add_argument("--gallery-catalogue", action="store_true",
+                   help="allow inserted products from the whole gallery when the planogram has too few SKUs")
+    p.set_defaults(func=cmd_inject)
     return parser
 
 
