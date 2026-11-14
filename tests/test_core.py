@@ -151,3 +151,75 @@ def test_tiles_cover_the_image():
     assert len(windows) == 4
     assert min(w[0] for w in windows) == 0 and max(w[2] for w in windows) == 3264
     assert min(w[1] for w in windows) == 0 and max(w[3] for w in windows) == 2448
+
+
+# ----------------------------------------------------------------------------- metrics
+def test_average_precision_perfect_and_half():
+    from shelfaudit.metrics import average_precision, match_detections
+
+    gt = np.float32([[0, 0, 10, 10], [20, 20, 30, 30]])
+    tp, _ = match_detections(gt + 1, [0.9, 0.8], gt, 0.5)                 # both found
+    assert tp.all() and average_precision(tp, [0.9, 0.8], 2) > 0.99      # 101-point interpolation tops out at 0.995
+    tp, _ = match_detections(np.float32([[0, 0, 10, 10], [100, 100, 110, 110]]), [0.9, 0.8], gt, 0.5)
+    assert tp.tolist() == [True, False]
+    assert 0.60 < average_precision(tp, [0.9, 0.8], 2) < 0.65             # one of two found (interpolated curve)
+
+
+def test_one_ground_truth_box_is_matched_only_once():
+    from shelfaudit.metrics import match_detections
+
+    gt = np.float32([[0, 0, 10, 10]])
+    tp, _ = match_detections(np.float32([[0, 0, 10, 10], [1, 1, 11, 11]]), [0.9, 0.8], gt, 0.5)
+    assert tp.tolist() == [True, False]                                   # the duplicate is a false positive
+
+
+# ----------------------------------------------------------------------------- colour verification
+def _flat(colour_rgb, size=(60, 40)):
+    return np.full((size[1], size[0], 3), colour_rgb, dtype=np.uint8)
+
+
+def test_colour_descriptors_separate_colour_variants():
+    from shelfaudit import colour
+
+    blue, pink, dark_blue = _flat((40, 80, 200)), _flat((230, 90, 160)), _flat((30, 60, 150))
+    layout = [colour.colour_layout(im)[None] for im in (blue, pink, dark_blue)]
+    hue = [colour.hue_histogram(im)[None] for im in (blue, pink, dark_blue)]
+    # a darker photo of the blue box is closer to the blue box than the pink variant is
+    assert colour.layout_similarity(layout[0], layout[2]) > colour.layout_similarity(layout[0], layout[1])
+    assert colour.hue_similarity(hue[0], hue[0]) > 0.99
+
+
+# ----------------------------------------------------------------------------- gallery index (F6)
+class FakeEmbedder:
+    """Stands in for the neural networks: the 'embedding' is the normalised mean colour."""
+    backbone_names, block_dims, input_size, pad_to_square = ["fake"], [3], 8, True
+
+    def embed(self, images):
+        v = np.float32([im.reshape(-1, 3).mean(axis=0) + 1.0 for im in images])
+        return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+    def renormalise(self, vectors):
+        return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
+
+
+def test_add_and_remove_sku_without_retraining(tmp_path):
+    import cv2
+
+    from shelfaudit.gallery import GalleryIndex, describe, describe_references
+
+    embedder, no_aug = FakeEmbedder(), {"enabled": False}
+    colours = {"red": (220, 30, 30), "green": (30, 200, 40), "blue": (30, 40, 220)}
+    paths = {}
+    for name, rgb in colours.items():
+        paths[name] = tmp_path / f"{name}.png"
+        cv2.imwrite(str(paths[name]), cv2.cvtColor(_flat(rgb), cv2.COLOR_RGB2BGR))
+    index = GalleryIndex.build(embedder, {k: paths[k] for k in ("red", "green")}, no_aug, seed=1, method="fake")
+    query = describe(embedder, [_flat((25, 35, 210))])                    # a blue product
+    assert index.skus == ["green", "red"]
+    index.add_sku("blue", describe_references(embedder, [("blue", paths["blue"])], no_aug, 1))   # one image, no training
+    assert index.skus == ["blue", "green", "red"]
+    assert index.skus[int(index.similarities(query).argmax())] == "blue"
+    index.save(tmp_path / "idx")
+    reloaded = GalleryIndex.load(tmp_path / "idx")
+    assert reloaded.skus == index.skus and reloaded.remove_sku("blue") == 1 and reloaded.remove_sku("blue") == 0
+    assert reloaded.skus[int(reloaded.similarities(query).argmax())] != "blue"
