@@ -34,6 +34,8 @@ what failed, and what the team verified or changed. **Team: fill in the last sec
 | 7 | The built-in image cache of the detector library stores full-resolution arrays (about 200 GB for SKU-110K). | Reading the library source before the first GPU run. | Training images are shrunk once to 1280 px while downloading. |
 | 8 | CLIP was first loaded with the wrong activation variant (a library warning about QuickGELU). | Warning in the log. | Use the `ViT-B-32-quickgelu` definition that matches the OpenAI weights. |
 | 9 | A two-point test of our AP function expected 1.0 and 0.5. | Unit test failed (0.995 and 0.625). | The function follows the 101-point interpolated convention of the detector library, so the test was corrected, not the function. |
+| 10 | The open-set estimate on validation (37 unknown crops) was far too optimistic: 68 % rejection on validation, 38 % in a first test run of an ablation variant. | First end-to-end smoke test. | No parameter was changed after seeing the test number. A leave-product-out simulation on validation (235 simulated unknowns) was added as a more reliable check; it agrees with the test result. Reported as a missed target with gap analysis. |
+| 11 | Detector recall on GP-180 was 47 % with the default 640 px input. | Validation run with the stand-in detector. | GP-180 photos are close-ups; products are 3-4 times larger than in SKU-110K. Smaller inference sizes were added (95 % at 320 px) and the size is chosen on validation. |
 
 ## 4. What the agent could NOT do
 

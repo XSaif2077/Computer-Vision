@@ -1,37 +1,38 @@
 # HANDOFF - where the project stands (updated by the AI assistant at every milestone)
 
-_Last update: 2026-11-14 19:35 (Dhaka)_
+_Last update: 2026-11-15 00:50 (Dhaka)_
 
-## What exists
-| Part | State |
-|---|---|
-| Fixed splits + SHA-256 (C4) | done, committed first (`splits/`) |
-| Data preparation (`prepare`) | done |
-| Row grouping + planogram alignment (F4) | done, unit-tested; 98.3 % slot agreement on validation with ground-truth boxes |
-| Violation injection (F5) | done, unit-tested (2,000 random planograms: 100 % detected, 0 false alarms with a perfect observer) |
-| Recognition: ORB/SIFT, ResNet-50, DINOv2 (F2), add/remove SKU (F6) | code done; experiments in progress |
-| Open-set rejection (F3 / A4) | plain cosine threshold is NOT enough (about 20 % rejection); testing patch-level + colour verification and CLIP |
-| Detector wrapper, multi-scale / tiled inference (F1) | code done; real weights must be trained on a Colab T4 |
-| Audit CLI + annotated image / JSON / CSV (F7) | done |
-| `train`, `tune`, `evaluate`, `demo` commands, Colab notebook | TO DO |
-| README, AI-usage log, viva guide, IEEE report | TO DO |
+## State
+All code is written and smoke-tested end to end on CPU with a small stand-in detector
+(18 unit tests pass; `prepare-sku110k`, `train`, `tune`, `evaluate` (all stages), `audit`,
+`inject`, `add-sku`, `remove-sku`, demo UI build were each run at least once).
 
-## Decisions already made (do not change without a reason)
-* Seed 437. Gallery = 3,286 Food reference images (the `original(s)` sub-folders are excluded).
-* GP-180 = 74 annotated images (list in `splits/gp180_all.txt`); 72 have a consistent planogram;
-  split 20 validation / 50 test / 2 spare.
-* Open-set protocol: `splits/gallery_unknown.txt` (657 products) is removed from the gallery.
-* Planogram alignment: Needleman-Wunsch on two levels, mismatch penalty 1, gap penalty 2.
-* Injection: at most one edit per shelf row (otherwise the expected answer is ambiguous).
-* Crops are padded to a square before embedding (squashing lost 7 points of top-1 on validation).
+**NEXT STEP (needs the student): run the Colab notebook on a T4.**
+1. Upload the 4 files in `E:\CV\colab_upload` (code zip + 3 data tars) to Google Drive `MyDrive/cse437_p5/`.
+2. Open `CSE437_P5_colab_run_all.ipynb` in Colab, runtime T4 GPU, Run all (about 3 hours, keep the tab open).
+3. Download `colab_outputs.zip` (also saved in the Drive folder) into `E:\CV`.
+Then, in a new AI session: unpack it into this repo (`artifacts/`, `results/`, `configs/tuned.yaml`),
+look at `results/summary.md` and the failure images, and write the IEEE report from the real numbers.
 
-## Numbers measured so far (VALIDATION split only - nothing has been run on the test split)
-* DINOv2 ViT-S/14, 224 px, no augmentation: top-1 71.5 %, top-5 94.5 % (235 crops, 3,286-product gallery).
-* Re-ranking the 10 best candidates with patch-level similarity: known-product top-1 73.2 % -> 84.8 %;
-  adding an 8x8 Lab colour-layout comparison: -> about 90 %.
-* Stand-in YOLO11n trained on CPU (598 images, 6 epochs): mAP@0.5 0.76 on 100 SKU-110K validation images.
+## Still to do after the Colab run
+* IEEE report (6-8 pages, .docx in IEEE two-column layout) from `results/*.json`.
+* Error analysis: group the exported failure images by cause (C7).
+* Fill section 5 of `docs/AI_USAGE_LOG.md`; test the demo on the laptop.
 
-## How to resume in a new session
-1. The code lives in this folder (`E:\CV\cse437-p5-shelf-audit`). The AI's cloud copy may be gone - use this one.
-2. Read this file, then `git log --oneline`.
-3. Continue with the TO DO rows of the table above.
+## What to expect (from CPU smoke tests - NOT reportable numbers)
+* A1: stand-in YOLO11n (598 images, 6 epochs) already reached mAP@0.5 0.83 -> the real run should pass.
+* A2: recall on GP-180 depends on the inference size: 47 % at 640 px, 95 % at 320 px (products are
+  close-ups). `tune` picks the mode on validation.
+* A3: about 83 % top-1 / 96 % top-5 on test crops (variant without gallery augmentation) -> pass.
+* A4: about 38 % rejection at -6 pp -> expected MISS. A leave-product-out simulation on validation
+  (every crop also used as an unknown product; 235 instead of 37 samples) confirms about 35-50 %.
+  Idea measured on validation only: SIFT+RANSAC inlier coverage adds about +12 pp (not integrated).
+  Report this honestly as a gap (C8).
+* A5: with annotated boxes about 93 % detected / 5 % false alarms (validation, margin 0.2); with the
+  stand-in detector 72 % / 9 %. Depends on the real detector.
+* A6: CPU about 5 s per image (recognition dominates); T4 should be well under 1 s.
+
+## Decisions (do not change without a reason)
+Seed 437; gallery 3,286 images; split 20/50/2; main method `fusion` (DINOv2 ViT-S/14 + CLIP ViT-B/32
++ colour layout 1.0 + hue 0.5, margin confidence); alignment mismatch 1 / gap 2; one injected edit per row;
+crops padded to square; detector YOLO11s at 960 px, 1.7 h budget, train images stored at 1280 px.
