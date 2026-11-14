@@ -1,0 +1,3 @@
+splits/*.txt text eol=lf
+splits/SHA256SUMS.txt text eol=lf
+*.ipynb text eol=lf

@@ -1,0 +1,14 @@
+# datasets and generated data are never committed (C14: do not redistribute dataset images)
+data/
+artifacts/
+# machine-specific settings
+configs/local.yaml
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+# demo / audit outputs
+outputs/
+*.log
