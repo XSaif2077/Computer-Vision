@@ -20,8 +20,10 @@ image (`add-sku`). Only the detector is trained (1.7 GPU-hours on a Colab T4).
 
 ## Results
 
-See `results/summary.md` (written by `python -m shelfaudit evaluate`) for the acceptance table
-A1-A6 measured on the fixed test split, and `docs/report/` for the full report.
+`python -m shelfaudit evaluate` writes `results/summary.md` (acceptance table A1-A6 on the fixed
+test split), `results/*.json` (every number), `results/figures/` (report figures),
+`results/examples/` (annotated audits + JSON/CSV), `results/failures/` (failure cases grouped by
+cause, with fixes) and `results/sku110k_test/` (detector PR/F1 curves, confusion matrix).
 
 ## Quick start
 
@@ -35,7 +37,7 @@ python -m shelfaudit splits                # verify the committed split lists ag
 
 python -m shelfaudit train                 # ONE COMMAND: train     (GPU; needs prepare-sku110k first)
 python -m shelfaudit tune                  # thresholds, chosen on the validation split only
-python -m shelfaudit evaluate              # ONE COMMAND: evaluate  (every number of the report)
+python -m shelfaudit evaluate              # ONE COMMAND: evaluate  (every number, table, figure of the report)
 python -m shelfaudit demo                  # ONE COMMAND: demo      (Gradio, http://localhost:7860)
 ```
 
@@ -84,7 +86,9 @@ All lists are in `splits/` with `SHA256SUMS.txt`; they were committed before any
 * GP-180: 72 valid annotated images -> **20 validation / 50 test** / 2 spare (seed 437).
 * Open set: 20 % of the gallery products (657) are removed and treated as unknown.
 * SKU-110K: official train/val; the reported mAP uses a seeded 600-image subset of the official test split.
-* Thresholds live in `configs/tuned.yaml`, written by `tune` from validation data only.
+* Thresholds live in `configs/tuned.yaml`, written by `tune` from validation data only. `tune` also
+  chooses the open-set rule of the main method (margin, top-1/top-2 ratio or z-norm calibration)
+  with a leave-product-out protocol on validation; every rule variant is reported on test as an ablation.
 
 ## Repository layout
 

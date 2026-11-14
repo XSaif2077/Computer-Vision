@@ -22,16 +22,31 @@ from . import data
 
 # --------------------------------------------------------------------------- dataset
 def _save_image(raw: bytes, target: Path, max_side: int) -> None:
-    """Write one image; training/validation images are shrunk so that their longer side is ``max_side``."""
+    """Write one image.  Training/validation images are shrunk so that their longer side is ``max_side``.
+
+    The CSV boxes refer to the stored pixel grid, so pixels are decoded WITHOUT applying any EXIF
+    rotation, and an image that carries a rotating EXIF tag is re-encoded without it (otherwise the
+    detector library would rotate the image on reading and the boxes would no longer fit).
+    """
+    import io
+
     import cv2
     import numpy as np
+    from PIL import Image
 
-    if max_side and target.name.startswith(("train_", "val_")):
-        image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
-        if image is not None and max(image.shape[:2]) > max_side:
-            scale = max_side / max(image.shape[:2])
-            image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-            cv2.imwrite(str(target), image, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    try:
+        with Image.open(io.BytesIO(raw)) as probe:
+            rotated = probe.getexif().get(274) in (2, 3, 4, 5, 6, 7, 8)
+    except Exception:                                      # unreadable header: keep the bytes as they are
+        rotated = False
+    shrink = max_side and target.name.startswith(("train_", "val_"))
+    if shrink or rotated:
+        image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+        if image is not None:
+            if shrink and max(image.shape[:2]) > max_side:
+                scale = max_side / max(image.shape[:2])
+                image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            cv2.imwrite(str(target), image, [cv2.IMWRITE_JPEG_QUALITY, 92 if shrink else 97])
             return
     target.write_bytes(raw)
 
@@ -52,7 +67,8 @@ def prepare_sku110k(cfg: dict) -> dict:
     root = path_of(cfg, "sku110k_root")
     images, labels, annotations = root / "images", root / "labels", root / "annotations"
     max_side = int(cfg["sku110k"].get("train_max_side", 0))
-    if not (annotations / "annotations_test.csv").exists():
+    marker = root / ".download_complete"                   # written only after the whole archive was read
+    if not marker.exists():
         root.mkdir(parents=True, exist_ok=True)
         print(f"downloading + extracting SKU-110K (about 12 GB) to {root} ...", flush=True)
         pending, done = [], 0
@@ -77,6 +93,7 @@ def prepare_sku110k(cfg: dict) -> dict:
                         print(f"  {done} images", flush=True)
             for future in pending:
                 future.result()
+        marker.write_text(f"{done} images\n")
     labels.mkdir(exist_ok=True)
     present = {p.name for p in images.iterdir()}
     summary = {}
@@ -124,24 +141,50 @@ def write_data_yaml(cfg: dict) -> Path:
 
 
 # --------------------------------------------------------------------------- training
+def _fitness(checkpoint: Path) -> float:
+    """Validation fitness stored in an Ultralytics checkpoint (-1 if unknown)."""
+    import torch
+
+    try:
+        ckpt = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    except Exception:
+        return -1.0
+    value = (ckpt.get("train_metrics") or {}).get("fitness", ckpt.get("best_fitness"))
+    return float(value) if value is not None else -1.0
+
+
 def train_detector(cfg: dict) -> dict:
-    """Fine-tune YOLO on SKU-110K inside the configured time budget; returns a small training record."""
+    """Fine-tune YOLO on SKU-110K inside the configured time budget; returns a small training record.
+
+    Safe to run again after a disconnected Colab session:
+    * a finished training is never repeated (``completed`` flag);
+    * an interrupted one continues from ``last.pt`` with the time that is left (no LR warm-up),
+      if at least ``min_continue_hours`` remain;
+    * the better of the old and the new ``best.pt`` (validation fitness) is kept.
+    """
     import torch
     from ultralytics import YOLO
 
     settings = cfg["detector"]["train"]
     runs_dir = path_of(cfg, "runs_dir")
+    weights_dir = runs_dir / "detector" / "weights"
+    best, last = weights_dir / "best.pt", weights_dir / "last.pt"
     record_file = path_of(cfg, "results_dir") / "detector_training.json"
     record_file.parent.mkdir(parents=True, exist_ok=True)
     record = json.loads(record_file.read_text()) if record_file.exists() else {"sessions": [], "train_hours": 0.0}
 
     remaining = float(settings["time_hours"]) - record["train_hours"]
-    last = runs_dir / "detector" / "weights" / "last.pt"
-    if remaining < 0.05:
-        print(f"time budget used up ({record['train_hours']:.2f} h); nothing to train")
+    if record.get("completed"):
+        print(f"training already completed ({record['train_hours']:.2f} h); keeping the existing weights")
+    elif record["sessions"] and remaining < float(settings.get("min_continue_hours", 0.2)):
+        print(f"only {remaining:.2f} h of the budget left; keeping the weights of the interrupted session")
+        record["completed"] = True
     else:
-        # a previous session was cut off (e.g. Colab disconnected): continue from its last weights
-        start_weights = str(last) if (record["sessions"] and last.exists()) else cfg["detector"]["base_model"]
+        continuing = bool(record["sessions"]) and last.exists()
+        previous_best = weights_dir / "best_previous_session.pt"
+        if continuing and best.exists():
+            shutil.copy2(best, previous_best)
+        start_weights = str(last) if continuing else cfg["detector"]["base_model"]
         model = YOLO(start_weights)
         started = time.time()
         session = {"start_weights": start_weights, "hours": 0.0, "imgsz": settings["imgsz"], "batch": settings["batch"],
@@ -160,19 +203,29 @@ def train_detector(cfg: dict) -> dict:
             data=str(write_data_yaml(cfg)), imgsz=int(settings["imgsz"]), batch=int(settings["batch"]),
             epochs=int(settings["epochs"]), time=remaining,            # `time` (hours) stops training on budget
             workers=int(settings["workers"]), cache=settings["cache"], patience=int(settings["patience"]),
-            close_mosaic=int(settings["close_mosaic"]),
+            close_mosaic=int(settings["close_mosaic"]), warmup_epochs=0.0 if continuing else 3.0,
             seed=int(cfg["seed"]), single_cls=True, max_det=int(cfg["detector"]["infer"]["max_det"]),
             project=str(runs_dir), name="detector", exist_ok=True, plots=True)
         note_progress()
+        record["completed"] = True
+        if continuing and previous_best.exists() and best.exists():
+            old, new = _fitness(previous_best), _fitness(best)
+            session["fitness_previous_best"], session["fitness_new_best"] = old, new
+            if old > new:                                          # the earlier session had the better model
+                shutil.copy2(previous_best, best)
+                print(f"kept the previous session's best.pt (fitness {old:.4f} > {new:.4f})")
 
-    best = runs_dir / "detector" / "weights" / "best.pt"
+    if not best.exists():
+        raise FileNotFoundError(f"no trained weights at {best}; look at the training log above")
     target = path_of(cfg, "detector_weights")
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(best, target)
+    if target.resolve() != best.resolve():
+        shutil.copy2(best, target)
     results_csv = runs_dir / "detector" / "results.csv"
     if results_csv.exists():
         with open(results_csv, "r", encoding="utf-8") as f:
-            record["epochs_completed"] = sum(1 for _ in f) - 1
+            record["epochs_completed_last_session"] = sum(1 for _ in f) - 1
     record["weights"] = str(target)
+    record["best_fitness"] = _fitness(best)
     record_file.write_text(json.dumps(record, indent=1))
     return record

@@ -10,4 +10,5 @@ opencv-python==5.0.0.93
 pillow==13.0.0
 PyYAML==6.0.3
 gradio==6.32.0
+matplotlib==3.11.2
 pytest==9.2.0

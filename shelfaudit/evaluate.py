@@ -1,8 +1,8 @@
 """``tune`` and ``evaluate``: the two commands that produce every number of the report (C10).
 
 * ``python -m shelfaudit tune``      looks ONLY at the validation split and writes ``configs/tuned.yaml``.
-* ``python -m shelfaudit evaluate``  looks at the test split once and writes ``results/*.json`` and
-  ``results/summary.md`` (the acceptance table A1-A6).
+* ``python -m shelfaudit evaluate``  looks at the test split and writes ``results/*.json``,
+  ``results/summary.md`` (acceptance table A1-A6), figures, examples and failure cases.
 
 Stages that need the trained detector are skipped with a clear message when its weights are
 missing, so the recognition part can be evaluated on a laptop without a GPU.
@@ -18,10 +18,13 @@ import torch
 
 from . import evalcomp, evaldet, evalfail, evallat, evalrec
 from .config import path_of, save_tuned
-from .splits import verify_splits
+from .splits import verify_data, verify_splits
 
 F2_METHODS = ["orb", "resnet50", "dinov2", "clip", "fusion"]                     # (a) / (b) / (c) of requirement F2
 ABLATION_METHODS = ["dinov2", "dinov2_colour", "dinov2_clip", "fusion_no_margin", "fusion_noaug", "fusion"]
+STAGES = ["recognition", "detector", "compliance", "failures", "examples", "latency", "figures"]
+STAGE_OUTPUT = {"recognition": "recognition.json", "detector": "detector.json", "compliance": "compliance.json",
+                "failures": "failures/failures.md", "examples": "examples/index.json", "latency": "latency.json"}
 TARGETS = {"A1": "SKU-110K test mAP@0.5 >= 0.80", "A2": "GP-180 test recall@IoU0.5 >= 85 %",
            "A3": "top-1 >= 65 % and top-5 >= 85 % (ground-truth crops)",
            "A4": ">= 70 % unknown rejected, known top-1 drop <= 5 pp",
@@ -41,7 +44,6 @@ def _methods(cfg: dict, names: list[str], include_local: bool) -> list[str]:
     return [m for m in names if include_local or cfg["recognition"]["methods"][m]["type"] != "local"]
 
 
-# =========================================================================== tune (validation only)
 def _method_list(cfg: dict, methods: list[str] | None, skip_local: bool) -> list[str]:
     """Methods to process: the requested ones (default: all of F2 + ablations), main method always included."""
     names = list(methods) if methods else list(dict.fromkeys(F2_METHODS + ABLATION_METHODS))
@@ -50,15 +52,25 @@ def _method_list(cfg: dict, methods: list[str] | None, skip_local: bool) -> list
     return _methods(cfg, names, not skip_local)
 
 
+# =========================================================================== tune (validation only)
 def run_tune(cfg: dict, skip_local: bool = False, methods: list[str] | None = None) -> dict:
     verify_splits(cfg)
+    verify_data(cfg)
     results_dir = path_of(cfg, "results_dir")
     summary = {}
 
-    # ---- 1) open-set threshold of every recognition method
-    log("tuning open-set thresholds on the validation split ...")
+    # ---- 1) open-set threshold of every method; open-set rule of the main method
+    log("tuning open-set thresholds and the open-set rule on the validation split ...")
     recognition = evalrec.tune_recognition(cfg, _method_list(cfg, methods, skip_local), log)
-    save_tuned(cfg, {"recognition": {"open_set": {"thresholds": recognition["thresholds"]}}}, "open-set thresholds")
+    updates = {"recognition": {"open_set": {"thresholds": recognition["thresholds"]}}}
+    selection = recognition.get("open_set_selection")
+    if selection:
+        chosen = selection["variants"]["chosen"]
+        updates["recognition"]["methods"] = {cfg["recognition"]["method"]: {"open_set": {
+            "weights": chosen["weights"], "rule": chosen["rule"], "margin_weight": chosen["margin_weight"],
+            "anchor": chosen.get("anchor", "ranking")}}}
+        updates["recognition"]["open_set"]["variants"] = selection["variants"]
+    save_tuned(cfg, updates, "open-set thresholds and rule")
     summary["recognition"] = recognition
 
     # ---- 2) detector inference mode: best validation recall on GP-180
@@ -119,36 +131,52 @@ def run_tune(cfg: dict, skip_local: bool = False, methods: list[str] | None = No
 
 
 # =========================================================================== evaluate (test split)
-def run_evaluate(cfg: dict, stages: list[str], skip_local: bool = False, methods: list[str] | None = None) -> dict:
+def run_evaluate(cfg: dict, stages: list[str], skip_local: bool = False, methods: list[str] | None = None,
+                 skip_done: bool = False) -> dict:
     verify_splits(cfg)
+    verify_data(cfg)
     results_dir = path_of(cfg, "results_dir")
     results_dir.mkdir(parents=True, exist_ok=True)
     gpu = torch.cuda.is_available()
-    device_name = evallat.hardware().get("gpu", "CPU")
 
     def stage(name: str) -> bool:
-        return "all" in stages or name in stages
+        wanted = "all" in stages or name in stages
+        done = name in STAGE_OUTPUT and (results_dir / STAGE_OUTPUT[name]).exists()
+        if done and name == "latency":                  # the latency file is written after each device
+            done = "add_sku_cpu" in (json.loads((results_dir / STAGE_OUTPUT[name]).read_text()) or {})
+        if wanted and skip_done and done:
+            log(f"== {name}: already done ({STAGE_OUTPUT[name]} exists) - skipped ==")
+            return False
+        return wanted
 
     if stage("recognition"):
         log("== recognition on ground-truth test crops (A3, A4, F2) ==")
-        evalrec.save_json(evalrec.evaluate_recognition(cfg, _method_list(cfg, methods, skip_local), "gp180_test", log),
+        evalrec.save_json(evalrec.evaluate_recognition(cfg, _method_list(cfg, methods, skip_local), "gp180_test", log,
+                                                       details_dir=results_dir / "recognition_details"),
                           results_dir / "recognition.json")
 
     from .pipeline import ShelfAuditor
 
+    want_detector, want_compliance = stage("detector"), stage("compliance")
+    want_failures, want_examples = stage("failures"), stage("examples")
     detections = None
-    if stage("detector") or stage("compliance") or stage("failures"):
+    if want_detector or want_compliance or want_failures or want_examples:
         if has_detector(cfg):
             from .detector import ProductDetector
 
-            detections = evaldet.gp180_detections(cfg, "gp180_test", ProductDetector(cfg),
-                                                  conf=float(cfg["detector"]["infer"]["conf"]))
+            log("running the detector on the GP-180 test images ...")
+            detections = evaldet.gp180_detections(cfg, "gp180_test", ProductDetector(cfg), conf=0.001)
         else:
             log("!! detector weights missing: A1, A2, A6 and the full-pipeline A5 are skipped")
+    conf = float(cfg["detector"]["infer"]["conf"])
+    operating = None if detections is None else {
+        i: (b[s >= conf], s[s >= conf]) for i, (b, s) in detections.items()}          # boxes the audit uses
 
-    if stage("detector") and detections is not None:
+    if want_detector and detections is not None:
         log("== detector (A1, A2, inference-mode ablation) ==")
-        out = {"gp180_test": evaldet.gp180_recall(cfg, "gp180_test", detections, float(cfg["detector"]["infer"]["conf"])),
+        out = {"gp180_test": evaldet.gp180_recall(cfg, "gp180_test", detections, conf),
+               "gp180_test_max_recall": {k: v for k, v in evaldet.gp180_recall(cfg, "gp180_test", detections, 0.001).items()
+                                         if k != "per_image"},
                "infer_settings": cfg["detector"]["infer"]}
         if (path_of(cfg, "sku110k_root") / "labels").is_dir():
             out["sku110k_test"] = evaldet.sku110k_official_map(cfg)
@@ -156,22 +184,26 @@ def run_evaluate(cfg: dict, stages: list[str], skip_local: bool = False, methods
             out["sku110k_mode_ablation"] = evaldet.sku110k_mode_ablation(cfg, int(cfg["eval"]["ablation_images"]), log)
         else:
             log("  SKU-110K not found -> A1 skipped")
-        log(f"  GP-180 test recall {out['gp180_test']['recall_pct']:.1f} %")
+        log(f"  GP-180 test recall {out['gp180_test']['recall_pct']:.1f} % at conf {conf} "
+            f"({out['gp180_test_max_recall']['recall_pct']:.1f} % at conf 0.001)")
         evalrec.save_json(out, results_dir / "detector.json")
 
-    if stage("compliance"):
-        log("== planogram compliance with injected violations (A5) ==")
+    recognizer = None
+    if want_compliance or want_failures or want_examples:
         recognizer = evalrec.ready_recognizer(cfg, cfg["recognition"]["method"], log)
+
+    if want_compliance:
+        log("== planogram compliance with injected violations (A5) ==")
         auditor = ShelfAuditor(cfg, recognizer)
         out = {}
         observed_gt = evalcomp.observe_split(cfg, auditor, "gp180_test", "gt")
         out["oracle_boxes"] = evalcomp.compliance_metrics(cfg, auditor, observed_gt, "gp180_test", recognizer.skus)
         variants = {"oracle_boxes": observed_gt}
-        if detections is not None:
-            observed = evalcomp.observe_split(cfg, auditor, "gp180_test", "detector", detections)
+        if operating is not None:
+            observed = evalcomp.observe_split(cfg, auditor, "gp180_test", "detector", operating)
             out["full_pipeline"] = evalcomp.compliance_metrics(cfg, auditor, observed, "gp180_test", recognizer.skus)
             variants["full_pipeline"] = observed
-        main = "full_pipeline" if detections is not None else "oracle_boxes"
+        main = "full_pipeline" if operating is not None else "oracle_boxes"
         # ablations on the same observations: matching rule and row-grouping method
         top1_cfg = copy.deepcopy(cfg)
         top1_cfg["compliance"]["match_rule"] = "top1"
@@ -179,19 +211,40 @@ def run_evaluate(cfg: dict, stages: list[str], skip_local: bool = False, methods
             top1_cfg, ShelfAuditor(top1_cfg, recognizer), variants[main], "gp180_test", recognizer.skus)
         naive_cfg = copy.deepcopy(cfg)
         naive_cfg["rows"]["method"] = "ycluster"
-        naive_auditor = ShelfAuditor(naive_cfg, recognizer)
         regrouped = {i: evalcomp.keep_confident(naive_cfg, o, -1.0) for i, o in variants[main].items()}
-        out["ablation_ycluster_rows"] = evalcomp.compliance_metrics(naive_cfg, naive_auditor, regrouped, "gp180_test",
-                                                                    recognizer.skus)
+        out["ablation_ycluster_rows"] = evalcomp.compliance_metrics(naive_cfg, ShelfAuditor(naive_cfg, recognizer),
+                                                                    regrouped, "gp180_test", recognizer.skus)
         for name, m in out.items():
             log(f"  {name}: detected {m['violations_detected_pct']:.1f} %, false alarms {m['false_alarm_pct']:.1f} %, "
                 f"baseline compliance {m['baseline']['compliance_pct']:.1f} %")
         evalrec.save_json(out, results_dir / "compliance.json")
 
+    if want_failures:
+        log("== failure cases grouped by cause (C7) ==")
+        out_dir = results_dir / "failures"
+        per_cause = int(cfg["eval"]["failure_cases_per_cause"])
+        main_method = cfg["recognition"]["method"]
+        groups = {"recognition": evalfail.recognition_failures(cfg, main_method, "gp180_test", out_dir, per_cause),
+                  "open set": evalfail.open_set_failures(cfg, main_method, "gp180_test", out_dir, per_cause)}
+        if operating is not None:
+            groups["detection"] = evalfail.detection_failures(cfg, "gp180_test", operating, conf, out_dir, per_cause)
+        compliance = json.loads((results_dir / "compliance.json").read_text()) if (results_dir / "compliance.json").exists() else {}
+        evalfail.write_summary(out_dir, groups, compliance.get("full_pipeline") or compliance.get("oracle_boxes"))
+        log(f"  exported {sum(len(g[0]) for g in groups.values())} cases to {out_dir}")
+
+    if want_examples:
+        log("== qualitative examples (F7) ==")
+        from .examples import export_examples
+
+        written = export_examples(cfg, ShelfAuditor(cfg, recognizer), "gp180_test", results_dir / "examples", operating)
+        evalrec.save_json({"files": written}, results_dir / "examples" / "index.json")
+        log(f"  wrote {len(written)} example images")
+
     if stage("latency"):
         log("== latency (A6, C9) ==")
-        out = {"hardware": evallat.hardware(), "runs": int(cfg["eval"]["latency_runs"])}
-        latency_methods = [m for m in _method_list(cfg, methods, skip_local) if m in F2_METHODS + [cfg["recognition"]["method"]]]
+        out = {"hardware": evallat.hardware(), "runs": int(cfg["eval"]["latency_runs"]),
+               "runs_cpu": int(cfg["eval"].get("latency_runs_cpu", cfg["eval"]["latency_runs"]))}
+        latency_methods = [m for m in _method_list(cfg, methods, skip_local) if m in F2_METHODS]
         for label, device in ([("gpu", "0")] if gpu else []) + [("cpu", "cpu")]:
             device_cfg = evallat.on_device(cfg, device)
             out[f"crop_{label}"] = evallat.crop_latency(device_cfg, latency_methods)
@@ -200,21 +253,15 @@ def run_evaluate(cfg: dict, stages: list[str], skip_local: bool = False, methods
                 log(f"  pipeline on {label}: mean {out[f'pipeline_{label}']['mean_ms']:.0f} ms, "
                     f"p95 {out[f'pipeline_{label}']['p95_ms']:.0f} ms")
             out[f"add_sku_{label}"] = evallat.add_sku_latency(device_cfg)
+            evalrec.save_json(out, results_dir / "latency.json")       # saved after each device (resumable)
         evalrec.save_json(out, results_dir / "latency.json")
 
-    if stage("failures"):
-        log("== failure cases (C7) ==")
-        out_dir = results_dir / "failures"
-        cases = evalfail.recognition_failures(cfg, cfg["recognition"]["method"], "gp180_test", out_dir,
-                                              int(cfg["eval"]["failure_cases"]))
-        if detections is not None:
-            cases += evalfail.detection_failures(cfg, "gp180_test", detections, float(cfg["detector"]["infer"]["conf"]),
-                                                 out_dir, int(cfg["eval"]["failure_cases"]))
-        evalfail.save_cases(cases, out_dir)
-        log(f"  exported {len(cases)} cases to {out_dir}")
+    if stage("figures"):
+        from .figures import make_all
 
-    summary = write_summary(cfg, device_name)
-    return summary
+        log(f"== figures: {', '.join(make_all(cfg))} ==")
+
+    return write_summary(cfg)
 
 
 # =========================================================================== summary table
@@ -222,7 +269,7 @@ def _load(path):
     return json.loads(path.read_text()) if path.exists() else None
 
 
-def write_summary(cfg: dict, device_name: str = "") -> dict:
+def write_summary(cfg: dict) -> dict:
     """Collect ``results/*.json`` into the acceptance table ``results/summary.md`` / ``summary.json``."""
     results_dir = path_of(cfg, "results_dir")
     rec, det = _load(results_dir / "recognition.json"), _load(results_dir / "detector.json")
@@ -242,8 +289,8 @@ def write_summary(cfg: dict, device_name: str = "") -> dict:
         put("A1", "-", None)
     if det:
         g = det["gp180_test"]
-        put("A2", f"recall = {g['recall_pct']:.1f} % ({g['matched']}/{g['ground_truth']} products, conf {g['conf']})",
-            g["recall_pct"] >= 85.0)
+        put("A2", f"recall = {g['recall_pct']:.1f} % ({g['matched']}/{g['ground_truth']} products, conf {g['conf']}); "
+                  f"{det['gp180_test_max_recall']['recall_pct']:.1f} % at conf 0.001", g["recall_pct"] >= 85.0)
     else:
         put("A2", "-", None)
     if rec and main in rec:
@@ -252,7 +299,8 @@ def write_summary(cfg: dict, device_name: str = "") -> dict:
                   f"{r['gallery_products']}-product gallery)", r["top1_pct"] >= 65.0 and r["top5_pct"] >= 85.0)
         o = r["open_set"]
         put("A4", f"{o['unknown_rejected_pct']:.1f} % of {o['unknown_crops']} unknown crops rejected; known top-1 "
-                  f"{o['known_top1_before_pct']:.1f} % -> {o['known_top1_after_pct']:.1f} % (-{o['known_top1_drop_pp']:.1f} pp)",
+                  f"{o['known_top1_before_pct']:.1f} % -> {o['known_top1_after_pct']:.1f} % (-{o['known_top1_drop_pp']:.1f} pp); "
+                  f"rule {r['open_set_settings']['rule']}",
             o["unknown_rejected_pct"] >= 70.0 and o["known_top1_drop_pp"] <= 5.0)
     else:
         put("A3", "-", None)
@@ -270,9 +318,12 @@ def write_summary(cfg: dict, device_name: str = "") -> dict:
         put("A5", "-", None)
     if lat and "pipeline_gpu" in lat:
         p, a = lat["pipeline_gpu"], lat["add_sku_gpu"]
+        cpu = lat.get("pipeline_cpu")
         put("A6", f"{lat['hardware'].get('gpu', 'GPU')}: mean {p['mean_ms'] / 1000:.2f} s, p95 {p['p95_ms'] / 1000:.2f} s "
-                  f"per image ({p['runs']} runs); CPU mean {lat.get('pipeline_cpu', {}).get('mean_ms', 0) / 1000:.2f} s; "
-                  f"new SKU {a['mean_ms'] / 1000:.2f} s", p["p95_ms"] <= 5000 and a["p95_ms"] <= 30000)
+                  f"per image ({p['runs']} runs)"
+                  + (f"; CPU mean {cpu['mean_ms'] / 1000:.2f} s, p95 {cpu['p95_ms'] / 1000:.2f} s ({cpu['runs']} runs)" if cpu else "")
+                  + f"; new SKU {a['mean_ms'] / 1000:.2f} s (p95 {a['p95_ms'] / 1000:.2f} s)",
+            p["p95_ms"] <= 5000 and a["p95_ms"] <= 30000)
     else:
         put("A6", "-", None)
 
@@ -281,15 +332,23 @@ def write_summary(cfg: dict, device_name: str = "") -> dict:
              "| | Target | Measured | Status |", "|---|---|---|---|"]
     lines += [f"| {k} | {v['target']} | {v['measured']} | {v['status']} |" for k, v in rows.items()]
     if training:
-        lines += ["", f"Detector training: {training['train_hours']:.2f} GPU-hours "
-                      f"({training.get('epochs_completed', '?')} epochs) on "
-                      f"{training['sessions'][-1]['device'] if training['sessions'] else '?'}."]
+        sessions = training.get("sessions") or [{}]
+        lines += ["", f"Detector training: {training['train_hours']:.2f} GPU-hours in {len(sessions)} session(s) on "
+                      f"{sessions[-1].get('device', '?')}; validation fitness of the kept weights "
+                      f"{training.get('best_fitness', float('nan')):.4f}."]
     if rec:
         lines += ["", "## Recognition methods (ground-truth test crops)", "",
-                  "| Method | Top-1 % | Top-5 % | Unknown rejected % | Known top-1 drop (pp) | Index MB |",
-                  "|---|---|---|---|---|---|"]
+                  "| Method | Top-1 % | Top-5 % | Unknown rejected % | Known top-1 drop (pp) | AUC | Index MB |",
+                  "|---|---|---|---|---|---|---|"]
         lines += [f"| {m} | {r['top1_pct']:.1f} | {r['top5_pct']:.1f} | {r['open_set']['unknown_rejected_pct']:.1f} | "
-                  f"{r['open_set']['known_top1_drop_pp']:.1f} | {r['index_memory_mb']:.1f} |" for m, r in rec.items()]
+                  f"{r['open_set']['known_top1_drop_pp']:.1f} | {r['open_set']['auc'] if r['open_set']['auc'] is not None else '-'} | "
+                  f"{r['index_memory_mb']:.1f} |" for m, r in rec.items()]
+        ablation = (rec.get(main) or {}).get("open_set_rule_ablation")
+        if ablation:
+            lines += ["", "## Open-set rule ablation (each rule and threshold chosen on validation)", "",
+                      "| Variant | Rule | Unknown rejected % | Known top-1 drop (pp) | AUC |", "|---|---|---|---|---|"]
+            lines += [f"| {label} | `{v['name']}` | {v['heldout']['unknown_rejected_pct']:.1f} | "
+                      f"{v['heldout']['known_top1_drop_pp']:.1f} | {v['heldout']['auc']} |" for label, v in ablation.items()]
     (results_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     evalrec.save_json(rows, results_dir / "summary.json")
     return rows

@@ -68,8 +68,9 @@ class ShelfAuditor:
 
         start = time.perf_counter()
         crops = [crop_box(image, box) for box in boxes]
-        scores = self.recognizer.scores(crops)
-        recognised = self.recognizer.recognise(crops, scores)
+        analysis = self.recognizer.analyse(crops)
+        scores = analysis["scores"]
+        recognised = self.recognizer.recognise(crops, analysis)
         timing["recognise_ms"] = 1000 * (time.perf_counter() - start)
 
         observations = []

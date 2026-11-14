@@ -90,8 +90,12 @@ def save_tuned(cfg: dict, updates: dict, note: str) -> Path:
         "# VALIDATION split only (requirement C4). Do not edit by hand.\n"
         f"# Last update: {note}\n"
     )
+    class PlainDumper(yaml.SafeDumper):           # write repeated values out in full (no &id001 aliases)
+        def ignore_aliases(self, data):
+            return True
+
     with open(tuned_path, "w", encoding="utf-8") as f:
         f.write(header)
-        yaml.safe_dump(current, f, sort_keys=True)
+        yaml.dump(current, f, Dumper=PlainDumper, sort_keys=True)
     deep_update(cfg, updates)
     return tuned_path

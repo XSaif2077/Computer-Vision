@@ -125,14 +125,23 @@ grey and rescale the channels - removes a yellowish lamp cast.
   histogram. Search = one matrix product + two cheap colour comparisons. With 3,286 products
   exhaustive search takes milliseconds; no approximate index is needed.
 * `add_sku` computes one new row and inserts it; `remove_sku` deletes a row. Nothing is trained.
-* **Open-set rule:** `confidence = best + (best - second best)`; known if `confidence >=
-  threshold`. Intuition: a known product has one clear winner; an unknown product looks a bit
-  like several siblings, so its best score is lower *and* its margin is small.
-* The threshold is the largest value that loses at most 3 points of known top-1 **on
-  validation** (`tune_threshold`); the brief allows 5 points on test.
+* **Open-set rule (`openset.py`):** every crop gets a *confidence*; known if `confidence >=
+  threshold`. Default: `best + (best - second best)` on the ranking score. A known product has
+  one clear winner; an unknown product looks a bit like several siblings.
+* `tune` also tries other rules **on validation only** and keeps the default unless one rejects
+  >= 1 pp more: other cue weights for the confidence (the ranking itself never changes), the
+  **top-1/top-2 ratio** (`1 - second/best`), and **z-norm class-wise calibration** (each product's
+  score minus its mean similarity to all other gallery products, divided by their std - products
+  with many look-alikes automatically get a higher bar).
+* **Leave-product-out (LPO) validation:** each validation crop is scored once with the full gallery
+  (known) and once with its own product removed (unknown) -> 235 unknown samples instead of 37.
+  The threshold is the largest value that loses at most 3 points of known top-1 on validation.
 
 **Q: Why is a plain similarity threshold not enough?** A good match in bad lighting can score
 lower than a wrong-flavour match in good lighting - the two distributions overlap.
+**Q: Why can a removed product get a HIGH confidence?** If it looked like exactly one sibling,
+removing it leaves that sibling as a clear winner with a big margin (see `tests/test_core.py`,
+`test_open_set_rules_and_leave_product_out`). This is the main reason A4 is hard.
 **Q: How is A4 computed?** Remove the 657 held-out products from the gallery (delete their score
 columns). Crops of those products should be rejected (rejection rate). For the other crops,
 compare top-1 accuracy before and after applying the threshold (the drop).

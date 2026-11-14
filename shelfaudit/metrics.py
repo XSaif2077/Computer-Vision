@@ -49,7 +49,8 @@ def average_precision(true_positive, scores, n_ground_truth: int) -> float:
     precision = np.concatenate([[1.0], precision, [0.0]])
     precision = np.flip(np.maximum.accumulate(np.flip(precision)))      # make precision non-increasing
     grid = np.linspace(0, 1, 101)
-    return float(np.trapezoid(np.interp(grid, recall, precision), grid))
+    integrate = getattr(np, "trapezoid", None) or np.trapz          # NumPy 2 renamed trapz
+    return float(integrate(np.interp(grid, recall, precision), grid))
 
 
 def topk_accuracy(scores: np.ndarray, skus: list[str], labels: list[str], ks=(1, 5)) -> dict:
@@ -64,4 +65,5 @@ def latency_stats(times_ms) -> dict:
     """Mean / median / 95th percentile of a list of timings in milliseconds (C9)."""
     t = np.asarray(times_ms, dtype=np.float64)
     return {"runs": int(len(t)), "mean_ms": round(float(t.mean()), 2), "p50_ms": round(float(np.percentile(t, 50)), 2),
-            "p95_ms": round(float(np.percentile(t, 95)), 2)}
+            "p95_ms": round(float(np.percentile(t, 95)), 2), "max_ms": round(float(t.max()), 2),
+            "times_ms": [round(float(v), 2) for v in t]}             # raw log of every timed run

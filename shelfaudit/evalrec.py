@@ -1,29 +1,31 @@
 """Recognition experiments on ground-truth crops (A3, A4, F2 comparison, recognition ablations).
 
-Everything expensive is cached under ``artifacts/cache`` so thresholds can be tuned and
-tables regenerated without running the networks again:
-
-* ``query_<index>_<split>.npz``  - descriptors of every ground-truth crop of a split,
-* ``scores_<method>_<split>.npy`` - score matrix ``[n_crops, n_products]`` of a method.
-
 Protocol reminders
 ------------------
-* A3 (closed set): the whole gallery is used; a crop counts as correct at top-k if its true
-  SKU is among the k best-scoring products.
-* A4 (open set): the products of ``splits/gallery_unknown.txt`` are removed from the gallery.
-  Crops of those products are *unknown* and should be rejected; the other crops are *known*.
-  Removing a product from the gallery is the same as deleting its column of the score matrix.
-* Thresholds are chosen on the validation split only (:func:`tune_threshold`).
+* A3 (closed set): the whole gallery is used; a crop is correct at top-k if its true SKU is
+  among the k best-scoring products.
+* A4 (open set, official protocol): the products of ``splits/gallery_unknown.txt`` are removed
+  from the gallery (= their score columns are deleted).  Their crops should be rejected; for
+  the other crops, top-1 accuracy before and after applying the threshold is compared.
+* Thresholds and the open-set rule are chosen on the VALIDATION split only (``tune``), using
+  the leave-product-out protocol of ``openset.py`` (more unknown samples, less noise).
+
+Cached under ``artifacts/cache`` (safe to delete; everything is recomputed):
+* ``query_<index>_<hash>_<split>.npz`` - descriptors of the ground-truth crops (expensive part),
+* ``scores_<method>_<hash>_<split>.npy`` - score matrices of the slow local-feature methods.
+The hash covers every setting that changes the cached values, so a changed config never
+reuses stale numbers.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from pathlib import Path
 
 import numpy as np
 
-from . import data
+from . import data, openset
 from .config import path_of
 from .features import crop_box, load_rgb
 from .gallery import describe
@@ -36,6 +38,10 @@ def cache_dir(cfg: dict) -> Path:
     directory = path_of(cfg, "index_dir").parent / "cache"
     directory.mkdir(parents=True, exist_ok=True)
     return directory
+
+
+def _hash(obj) -> str:
+    return hashlib.sha1(json.dumps(obj, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:10]
 
 
 def gallery_products(cfg: dict) -> dict:
@@ -67,8 +73,7 @@ def ready_recognizer(cfg: dict, method: str, log=print) -> Recognizer:
     start = time.perf_counter()
     recognizer.build(gallery_products(cfg), progress=lambda done, total: log(f"  {done}/{total}"))
     recognizer.save()
-    build_seconds = time.perf_counter() - start
-    (recognizer.index_dir / "build_seconds.txt").write_text(f"{build_seconds:.1f}\n")
+    (recognizer.index_dir / "build_seconds.txt").write_text(f"{time.perf_counter() - start:.1f}\n")
     return recognizer
 
 
@@ -82,42 +87,22 @@ def _orb_worker(args):
     return LocalIndex.load(index_dir).similarities(crops)
 
 
-def score_matrix(cfg: dict, method: str, split: str, log=print, fresh: bool = False):
-    """Scores of every ground-truth crop of ``split`` against the full gallery (cached)."""
-    recognizer = ready_recognizer(cfg, method, log)
-    score_file = cache_dir(cfg) / f"scores_{method}_{split}.npy"
-    crops, labels, _ = gt_crops(cfg, split)
-    if score_file.exists() and not fresh:
-        scores = np.load(score_file)
-        if scores.shape == (len(crops), len(recognizer.skus)):
-            return scores, recognizer.skus, labels
-    log(f"scoring {len(crops)} {split} crops with {method} ...")
-    if recognizer.is_local:                                   # slow method: use every CPU core
-        import multiprocessing as mp
-
-        workers = max(1, mp.cpu_count())
-        chunks = [crops[i::workers] for i in range(workers)]
-        with mp.get_context("spawn").Pool(workers) as pool:
-            parts = pool.map(_orb_worker, [(str(recognizer.index_dir), chunk) for chunk in chunks])
-        scores = np.zeros((len(crops), len(recognizer.skus)), dtype=np.float32)
-        for i, part in enumerate(parts):
-            scores[i::workers] = part
-    else:
-        query_file = cache_dir(cfg) / f"query_{recognizer.index_name}_{split}.npz"
-        if query_file.exists() and not fresh:
-            with np.load(query_file, allow_pickle=False) as stored:
-                query = {k: stored[k] for k in ("vectors", "layout", "hue")}
-                query["backbones"] = [str(b) for b in stored["backbones"]]
-                query["block_dims"] = [int(d) for d in stored["block_dims"]]
-        else:
-            query = describe(recognizer.index_embedder, crops)
-            np.savez(query_file, vectors=query["vectors"], layout=query["layout"], hue=query["hue"],
-                     backbones=np.array(query["backbones"]), block_dims=np.array(query["block_dims"]))
-        query = select_backbones(query, recognizer.method_cfg["backbones"])
-        scores = recognizer.index.similarities(query, float(recognizer.method_cfg.get("layout_weight", 0.0)),
-                                               float(recognizer.method_cfg.get("hue_weight", 0.0)))
-    np.save(score_file, scores)
-    return scores, recognizer.skus, labels
+def _query_descriptors(cfg: dict, recognizer: Recognizer, split: str, crops, log) -> dict:
+    index_cfg = cfg["recognition"]["methods"][recognizer.index_name]
+    key = _hash({k: index_cfg.get(k) for k in ("backbones", "input_size", "pad_to_square")})
+    query_file = cache_dir(cfg) / f"query_{recognizer.index_name}_{key}_{split}.npz"
+    if query_file.exists():
+        with np.load(query_file, allow_pickle=False) as stored:
+            query = {k: stored[k] for k in ("vectors", "layout", "hue")}
+            query["backbones"] = [str(b) for b in stored["backbones"]]
+            query["block_dims"] = [int(d) for d in stored["block_dims"]]
+        if len(query["vectors"]) == len(crops):
+            return query
+    log(f"describing {len(crops)} {split} crops for the '{recognizer.index_name}' index ...")
+    query = describe(recognizer.index_embedder, crops)
+    np.savez(query_file, vectors=query["vectors"], layout=query["layout"], hue=query["hue"],
+             backbones=np.array(query["backbones"]), block_dims=np.array(query["block_dims"]))
+    return query
 
 
 def select_backbones(query: dict, names: list[str]) -> dict:
@@ -130,103 +115,206 @@ def select_backbones(query: dict, names: list[str]) -> dict:
                 block_dims=[blocks[n].shape[1] for n in names])
 
 
-# --------------------------------------------------------------------------- open set
-def open_set_view(cfg: dict, recognizer: Recognizer, scores: np.ndarray, skus: list[str], labels: list[str]) -> dict:
-    """Apply the open-set protocol to a full-gallery score matrix."""
-    unknown_products = set(load_split(cfg, "gallery_unknown"))
-    keep = np.array([sku not in unknown_products for sku in skus])
-    kept_skus = [sku for sku in skus if sku not in unknown_products]
-    reduced = scores[:, keep]                                   # gallery without the held-out products
-    is_unknown = np.array([label in unknown_products for label in labels])
-    best = reduced.argmax(axis=1)
-    correct = np.array([kept_skus[b] == label for b, label in zip(best, labels)]) & ~is_unknown
-    return {"confidence": recognizer.confidence(reduced), "is_unknown": is_unknown, "correct": correct,
-            "n_known": int((~is_unknown).sum()), "n_unknown": int(is_unknown.sum())}
+def scored(cfg: dict, method: str, split: str, log=print) -> dict:
+    """Everything needed to evaluate one method on one split (cue matrices, ranking scores, labels)."""
+    recognizer = ready_recognizer(cfg, method, log)
+    crops, labels, keys = gt_crops(cfg, split)
+    if recognizer.is_local:                                   # slow method: cached, uses every CPU core
+        score_file = cache_dir(cfg) / f"scores_{method}_{_hash(recognizer.method_cfg)}_{split}.npy"
+        scores = np.load(score_file) if score_file.exists() else None
+        if scores is None or scores.shape != (len(crops), len(recognizer.skus)):
+            import multiprocessing as mp
+
+            log(f"scoring {len(crops)} {split} crops with {method} (classical, CPU) ...")
+            workers = max(1, mp.cpu_count())
+            chunks = [crops[i::workers] for i in range(workers)]
+            with mp.get_context("spawn").Pool(workers) as pool:
+                parts = pool.map(_orb_worker, [(str(recognizer.index_dir), chunk) for chunk in chunks])
+            scores = np.zeros((len(crops), len(recognizer.skus)), dtype=np.float32)
+            for i, part in enumerate(parts):
+                scores[i::workers] = part
+            np.save(score_file, scores)
+        components = {"local": scores}
+    else:
+        query = select_backbones(_query_descriptors(cfg, recognizer, split, crops, log),
+                                 recognizer.method_cfg["backbones"])
+        components = recognizer.index.components(query, list(query["backbones"]) + ["layout", "hue"])  # every cue
+    return {"recognizer": recognizer, "skus": recognizer.skus, "labels": labels, "keys": keys, "crops": crops,
+            "components": components, "s_rank": openset.combine(components, recognizer.ranking_weights)}
 
 
-def open_set_metrics(view: dict, threshold: float) -> dict:
-    """A4 numbers for one threshold."""
-    known = ~view["is_unknown"]
-    accepted = view["confidence"] >= threshold
-    before = view["correct"].sum() / max(1, known.sum())
-    after = (view["correct"] & accepted).sum() / max(1, known.sum())
-    rejected = (~accepted[view["is_unknown"]]).mean() if view["is_unknown"].any() else 0.0
-    return {
-        "threshold": round(float(threshold), 4),
-        "known_top1_before_pct": round(100 * float(before), 2), "known_top1_after_pct": round(100 * float(after), 2),
-        "known_top1_drop_pp": round(100 * float(before - after), 2),
-        "unknown_rejected_pct": round(100 * float(rejected), 2),
-        "known_crops": view["n_known"], "unknown_crops": view["n_unknown"],
-    }
+def score_matrix(cfg: dict, method: str, split: str, log=print):
+    """Ranking scores of every ground-truth crop of ``split`` -> (scores, skus, labels)."""
+    result = scored(cfg, method, split, log)
+    return result["s_rank"], result["skus"], result["labels"]
 
 
-def tune_threshold(view: dict, max_drop_pp: float) -> float:
-    """Highest threshold whose known-product accuracy drop stays within ``max_drop_pp`` (validation only).
-
-    A higher threshold rejects more unknown products but also more known ones, so the best
-    threshold under an accuracy budget is simply the largest one that respects the budget.
-    """
-    known = ~view["is_unknown"]
-    before = view["correct"].sum() / max(1, known.sum())
-    best = float(view["confidence"].min()) - 1e-6               # accepts everything
-    for candidate in np.unique(view["confidence"]):
-        after = (view["correct"] & (view["confidence"] >= candidate)).sum() / max(1, known.sum())
-        if 100 * (before - after) <= max_drop_pp:
-            best = max(best, float(candidate))
-    return best
-
-
-def auc(view: dict) -> float:
-    """Probability that a correctly recognised known crop has a higher confidence than an unknown crop."""
-    positive, negative = view["confidence"][view["correct"]], view["confidence"][view["is_unknown"]]
-    if len(positive) == 0 or len(negative) == 0:
-        return float("nan")
-    greater = (positive[:, None] > negative[None, :]).mean()
-    ties = (positive[:, None] == negative[None, :]).mean()
-    return float(greater + 0.5 * ties)
+# --------------------------------------------------------------------------- open-set views
+def _views(result: dict, settings: dict, held_out: set, gallery_components=None) -> dict:
+    """LPO and held-out views of one method under one open-set setting."""
+    s_rank = result["s_rank"]
+    s_os = s_rank if settings["weights"] == result["recognizer"].ranking_weights else \
+        openset.combine(result["components"], settings["weights"])
+    stats = None
+    if settings["rule"] == "znorm":
+        stats = openset.cohort_stats(gallery_components, settings["weights"])
+    anchor = settings.get("anchor", "ranking")
+    lpo = openset.lpo_view(s_rank, s_os, result["skus"], result["labels"], settings["rule"],
+                           settings["margin_weight"], stats, anchor)
+    held = openset.heldout_view(s_rank, s_os, result["skus"], result["labels"], held_out, settings["rule"],
+                                settings["margin_weight"], gallery_components, settings["weights"], anchor)
+    return {"lpo": lpo, "heldout": held}
 
 
-# --------------------------------------------------------------------------- stages
+def _gallery_components(result: dict, settings_list: list[dict]):
+    """Gallery-vs-gallery cue matrices, only if some setting needs class-wise calibration."""
+    if result["recognizer"].is_local or not any(s["rule"] == "znorm" for s in settings_list):
+        return None
+    names = sorted({k for s in settings_list for k, v in s["weights"].items() if v})
+    return result["recognizer"].index.self_components(names)
+
+
+# --------------------------------------------------------------------------- tune (validation only)
 def tune_recognition(cfg: dict, methods: list[str], log=print) -> dict:
-    """Choose the open-set threshold of every method on the VALIDATION split."""
-    thresholds, details = {}, {}
+    """Choose the open-set threshold of every method, and the open-set rule of the main method.
+
+    Every choice uses the VALIDATION split only.  Criterion: the most unknown crops rejected in
+    the leave-product-out protocol while known top-1 drops by at most ``max_known_drop_pp``.
+    """
+    budget = float(cfg["recognition"]["open_set"]["max_known_drop_pp"])
+    held_out = set(load_split(cfg, "gallery_unknown"))
+    main = cfg["recognition"]["method"]
+    out = {"thresholds": {}, "details": {}, "main_method": main, "budget_pp": budget}
+
     for method in methods:
-        scores, skus, labels = score_matrix(cfg, method, "gp180_val", log)
-        recognizer = Recognizer(cfg, method)
-        view = open_set_view(cfg, recognizer, scores, skus, labels)
-        threshold = tune_threshold(view, float(cfg["recognition"]["open_set"]["max_known_drop_pp"]))
-        thresholds[method] = round(threshold, 4)
-        details[method] = {"validation": {**topk_accuracy(scores, skus, labels), **open_set_metrics(view, threshold),
-                                          "auc": round(auc(view), 4)}}
-        log(f"  [{method}] val top-1 {100 * details[method]['validation']['top1']:.1f} %, threshold {threshold:.4f}, "
-            f"val rejection {details[method]['validation']['unknown_rejected_pct']:.1f} %")
-    return {"thresholds": thresholds, "details": details}
+        result = scored(cfg, method, "gp180_val", log)
+        recognizer = result["recognizer"]
+        settings = recognizer.open_set_settings
+        if method == main and not recognizer.is_local:
+            settings = _select_rule(cfg, result, held_out, budget, out, log)
+        views = _views(result, settings, held_out, _gallery_components(result, [settings]))
+        threshold = openset.threshold_for_drop(views["lpo"], budget)
+        out["thresholds"][method] = round(threshold, 4)
+        accuracy = topk_accuracy(result["s_rank"], result["skus"], result["labels"])
+        out["details"][method] = {
+            "open_set_settings": settings, "top1": round(accuracy["top1"], 4), "top5": round(accuracy["top5"], 4),
+            "lpo": openset.metrics(views["lpo"], threshold), "heldout": openset.metrics(views["heldout"], threshold)}
+        log(f"  [{method}] val top-1 {100 * accuracy['top1']:.1f} %, threshold {threshold:.4f}: LPO rejection "
+            f"{out['details'][method]['lpo']['unknown_rejected_pct']:.1f} %, held-out rejection "
+            f"{out['details'][method]['heldout']['unknown_rejected_pct']:.1f} %")
+    return out
 
 
-def evaluate_recognition(cfg: dict, methods: list[str], split: str = "gp180_test", log=print) -> dict:
-    """A3 + A4 on the given split with the thresholds stored in the config."""
+def _select_rule(cfg: dict, result: dict, held_out: set, budget: float, out: dict, log) -> dict:
+    """Try the candidate open-set rules of the main method on validation; keep the default unless one is better."""
+    recognizer = result["recognizer"]
+    base_margin = float(recognizer.method_cfg.get("margin_weight", 0.0))
+    candidates = openset.candidates(recognizer.ranking_weights, recognizer.method_cfg["backbones"], base_margin)
+    default_name = f"ranking|margin|m{base_margin:g}"
+    gallery_components = _gallery_components(result, list(candidates.values()))
+    rows = {}
+    for name, settings in candidates.items():
+        views = _views(result, settings, held_out, gallery_components)
+        threshold = openset.threshold_for_drop(views["lpo"], budget)
+        rows[name] = {"settings": settings, "threshold": round(threshold, 4),
+                      "lpo": openset.metrics(views["lpo"], threshold),
+                      "heldout": openset.metrics(views["heldout"], threshold)}
+
+    def key(name):
+        return rows[name]["lpo"]["unknown_rejected_pct"], rows[name]["lpo"]["auc"]
+
+    best = max(rows, key=key)
+    # keep the default rule unless the best candidate rejects clearly more (>= 1 pp) on validation
+    chosen = best if key(best)[0] >= key(default_name)[0] + 1.0 else default_name
+    families = {}
+    for name in rows:                                         # best candidate of every rule family
+        family = rows[name]["settings"]["rule"]
+        if family not in families or key(name) > key(families[family]):
+            families[family] = name
+    out["open_set_selection"] = {
+        "chosen": chosen, "default": default_name, "best": best,
+        "candidates": {n: {k: rows[n][k] for k in ("threshold", "lpo", "heldout")} for n in rows},
+        "variants": {label: {"name": name, **rows[name]["settings"], "threshold": rows[name]["threshold"]}
+                     for label, name in [("default", default_name), ("chosen", chosen)]
+                     + [(f"best_{family}", name) for family, name in families.items()]}}
+    log(f"  open-set rule of {cfg['recognition']['method']}: chosen '{chosen}' (LPO rejection "
+        f"{rows[chosen]['lpo']['unknown_rejected_pct']:.1f} % vs default {rows[default_name]['lpo']['unknown_rejected_pct']:.1f} %)")
+    return rows[chosen]["settings"]
+
+
+# --------------------------------------------------------------------------- evaluate (test split)
+def evaluate_recognition(cfg: dict, methods: list[str], split: str = "gp180_test", log=print,
+                         details_dir: Path | None = None) -> dict:
+    """A3 + A4 on the given split with the thresholds and rules stored in the config (tuned.yaml)."""
+    held_out = set(load_split(cfg, "gallery_unknown"))
+    main = cfg["recognition"]["method"]
     results = {}
     for method in methods:
-        scores, skus, labels = score_matrix(cfg, method, split, log)
-        recognizer = ready_recognizer(cfg, method, log)
-        view = open_set_view(cfg, recognizer, scores, skus, labels)
-        accuracy = topk_accuracy(scores, skus, labels)
+        result = scored(cfg, method, split, log)
+        recognizer = result["recognizer"]
+        settings = recognizer.open_set_settings
+        gallery_components = _gallery_components(result, [settings])
+        views = _views(result, settings, held_out, gallery_components)
+        threshold = recognizer.threshold
+        accuracy = topk_accuracy(result["s_rank"], result["skus"], result["labels"])
         build_file = recognizer.index_dir / "build_seconds.txt"
-        results[method] = {
-            "crops": len(labels), "gallery_products": len(skus),
+        entry = {
+            "crops": len(result["labels"]), "gallery_products": len(result["skus"]),
             "top1_pct": round(100 * accuracy["top1"], 2), "top5_pct": round(100 * accuracy["top5"], 2),
-            "open_set": {**open_set_metrics(view, recognizer.threshold), "auc": round(auc(view), 4)},
+            "open_set_settings": settings,
+            "open_set": openset.metrics(views["heldout"], threshold),            # A4 (official protocol)
+            "open_set_lpo": openset.metrics(views["lpo"], threshold),            # supplementary, more samples
+            "open_set_curve": openset.curve(views["heldout"]),
             "index_memory_mb": round(recognizer.index.memory_bytes() / 1e6, 2),
             "index_build_seconds": float(build_file.read_text()) if build_file.exists() else None,
         }
-        log(f"  [{method}] {split}: top-1 {results[method]['top1_pct']:.1f} %, top-5 {results[method]['top5_pct']:.1f} %, "
-            f"unknown rejected {results[method]['open_set']['unknown_rejected_pct']:.1f} % at "
-            f"-{results[method]['open_set']['known_top1_drop_pp']:.1f} pp")
+        variants = cfg["recognition"]["open_set"].get("variants") or {}
+        if method == main and variants:                      # open-set rule ablation (each chosen on validation)
+            entry["open_set_rule_ablation"] = {}
+            needed = [v for v in variants.values()]
+            gallery_all = _gallery_components(result, needed)
+            for label, variant in variants.items():
+                v_views = _views(result, variant, held_out, gallery_all)
+                entry["open_set_rule_ablation"][label] = {
+                    "name": variant["name"], "heldout": openset.metrics(v_views["heldout"], variant["threshold"]),
+                    "lpo": openset.metrics(v_views["lpo"], variant["threshold"])}
+        results[method] = entry
+        if details_dir is not None:
+            _save_details(details_dir / f"{method}_{split}.npz", result, views, method == main)
+        o = entry["open_set"]
+        log(f"  [{method}] {split}: top-1 {entry['top1_pct']:.1f} %, top-5 {entry['top5_pct']:.1f} %, unknown rejected "
+            f"{o['unknown_rejected_pct']:.1f} % at -{o['known_top1_drop_pp']:.1f} pp (AUC {o['auc']:.3f})")
     return results
+
+
+def _save_details(path: Path, result: dict, views: dict, with_ranking: bool) -> None:
+    """Per-crop numbers for figures and error analysis (small: no score matrices)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    extra = {}
+    if with_ranking:
+        order = np.argsort(-result["s_rank"], axis=1, kind="stable")[:, :5]
+        extra["top5"] = np.array([[result["skus"][j] for j in row] for row in order])
+    np.savez(path, labels=np.array(result["labels"]),
+             keys=np.array([f"{i}:{k}" for i, k in result["keys"]]),
+             heldout_conf=views["heldout"]["conf"], heldout_is_unknown=views["heldout"]["is_unknown"],
+             lpo_known_conf=views["lpo"]["known_conf"], lpo_unknown_conf=views["lpo"]["unknown_conf"],
+             lpo_correct=views["lpo"]["correct"], **extra)
 
 
 def save_json(obj, path) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+
+    def convert(value):
+        if isinstance(value, dict):
+            return {str(k): convert(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [convert(v) for v in value]
+        if isinstance(value, np.generic):
+            return value.item()
+        if isinstance(value, float) and not np.isfinite(value):
+            return None
+        return value
+
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(obj, f, indent=1)
+        json.dump(convert(obj), f, indent=1)

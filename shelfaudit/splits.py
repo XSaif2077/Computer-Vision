@@ -111,3 +111,39 @@ def verify_splits(cfg: dict) -> dict:
 def load_split(cfg: dict, name: str) -> list[str]:
     """``load_split(cfg, "gp180_test")`` -> list of entries of ``splits/gp180_test.txt``."""
     return data.read_list(path_of(cfg, "splits_dir") / f"{name}.txt")
+
+
+def verify_data(cfg: dict) -> dict:
+    """Check that the data on disk matches the committed protocol; raise with a clear message if not.
+
+    * the gallery found on disk is exactly ``splits/gallery_products.txt`` (3,286 Food products),
+    * the held-out products are part of the gallery,
+    * every validation / test image has a prepared, valid record (run ``prepare`` first).
+    """
+    gallery = sorted(data.list_gallery(path_of(cfg, "grocery_root"), cfg["gallery"]["category"],
+                                       cfg["gallery"]["exclude_dir_regex"]))
+    committed = load_split(cfg, "gallery_products")
+    if gallery != committed:
+        missing, extra = sorted(set(committed) - set(gallery)), sorted(set(gallery) - set(committed))
+        raise RuntimeError(f"gallery on disk ({len(gallery)} products) differs from splits/gallery_products.txt "
+                           f"({len(committed)}): missing {missing[:5]}, unexpected {extra[:5]}. "
+                           "Check paths.grocery_root and that the archive was extracted completely.")
+    unknown = set(load_split(cfg, "gallery_unknown"))
+    if not unknown <= set(gallery):
+        raise RuntimeError("splits/gallery_unknown.txt names products that are not in the gallery")
+    prepared = path_of(cfg, "prepared_dir")
+    counts = {}
+    for split in ("gp180_val", "gp180_test"):
+        ids = load_split(cfg, split)
+        for image_id in ids:
+            record_file = prepared / f"{image_id}.json"
+            if not record_file.exists():
+                raise RuntimeError(f"{record_file} missing - run `python -m shelfaudit prepare` first")
+            record = data.load_record(prepared, image_id)
+            if not record["valid"]:
+                raise RuntimeError(f"{image_id} ({split}) is not valid: {record['issues']}")
+            missing_products = {o["sku"] for o in record["objects"]} - set(gallery)
+            if missing_products:
+                raise RuntimeError(f"{image_id}: products without a gallery image: {sorted(missing_products)[:5]}")
+        counts[split] = len(ids)
+    return {"gallery_products": len(gallery), "unknown_products": len(unknown), **counts}

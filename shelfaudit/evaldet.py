@@ -13,7 +13,10 @@ from .splits import load_split
 
 
 def sku110k_official_map(cfg: dict) -> dict:
-    """A1 with the standard Ultralytics validator on OUR fixed subset of the official test split."""
+    """A1 with the standard Ultralytics validator on OUR fixed subset of the official test split.
+
+    Plots (PR curve, F1 curve, confusion matrix, example predictions) go to ``results/sku110k_test/``.
+    """
     from ultralytics import YOLO
 
     from .train import write_data_yaml
@@ -21,7 +24,8 @@ def sku110k_official_map(cfg: dict) -> dict:
     model = YOLO(str(path_of(cfg, "detector_weights")))
     imgsz = int(cfg["detector"]["train"]["imgsz"])
     metrics = model.val(data=str(write_data_yaml(cfg)), split="test", imgsz=imgsz, batch=8, conf=0.001, iou=0.6,
-                        max_det=int(cfg["detector"]["infer"]["max_det"]), workers=2, plots=False, verbose=False)
+                        max_det=int(cfg["detector"]["infer"]["max_det"]), workers=2, plots=True, verbose=False,
+                        project=str(path_of(cfg, "results_dir")), name="sku110k_test", exist_ok=True)
     return {
         "images": len(load_split(cfg, "sku110k_test_subset")), "imgsz": imgsz,
         "map50": round(float(metrics.box.map50), 4), "map50_95": round(float(metrics.box.map), 4),
@@ -61,25 +65,28 @@ def sku110k_mode_ablation(cfg: dict, n_images: int, log=print) -> dict:
     """AP@0.5 of every inference mode on the first ``n_images`` of the fixed SKU-110K test subset.
 
     Uses our own AP implementation (``metrics.average_precision``) because merged multi-pass
-    detections cannot go through the Ultralytics validator.
+    detections cannot go through the Ultralytics validator.  Each image is decoded once and
+    passed to every mode.
     """
     from .detector import ProductDetector
 
     names = load_split(cfg, "sku110k_test_subset")[:n_images]
     images_dir = path_of(cfg, "sku110k_root") / "images"
-    results = {}
-    for label, overrides in INFERENCE_VARIANTS.items():
-        detector = ProductDetector(variant(cfg, **overrides))
-        pooled_tp, pooled_scores, n_gt = [], [], 0
-        for name in names:
-            image = load_rgb(images_dir / name)
-            truth = _sku110k_ground_truth(cfg, name, image.shape[1], image.shape[0])
+    detectors = {label: ProductDetector(variant(cfg, **overrides)) for label, overrides in INFERENCE_VARIANTS.items()}
+    pooled = {label: ([], []) for label in detectors}
+    n_gt = 0
+    for name in names:
+        image = load_rgb(images_dir / name)
+        truth = _sku110k_ground_truth(cfg, name, image.shape[1], image.shape[0])
+        n_gt += len(truth)
+        for label, detector in detectors.items():
             boxes, scores = detector.detect(image, conf=0.001)
             tp, _ = match_detections(boxes, scores, truth, float(cfg["eval"]["iou_threshold"]))
-            pooled_tp.append(tp)
-            pooled_scores.append(scores)
-            n_gt += len(truth)
-        ap = average_precision(np.concatenate(pooled_tp), np.concatenate(pooled_scores), n_gt)
+            pooled[label][0].append(tp)
+            pooled[label][1].append(scores)
+    results = {}
+    for label, (tps, scores) in pooled.items():
+        ap = average_precision(np.concatenate(tps), np.concatenate(scores), n_gt)
         results[label] = {"ap50": round(ap, 4), "images": len(names)}
         log(f"  SKU-110K {label}: AP@0.5 {ap:.4f}")
     return results

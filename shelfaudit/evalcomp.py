@@ -45,7 +45,7 @@ def compliance_metrics(cfg: dict, auditor, observed_by_image: dict, split: str, 
     totals = {"injected": 0, "detected": 0, "unchanged": 0, "false_alarms": 0, "exact_type": 0}
     by_kind = {k: {"injected": 0, "detected": 0} for k in ("swap", "insert", "remove")}
     baseline = {"slots": 0, "correct": 0, "misplaced": 0, "missing": 0, "unknown": 0, "extra": 0}
-    rates, per_image = [], {}
+    rates, per_image, confusion = [], {}, {}
     for image_id, observed in observed_by_image.items():
         planogram = data.load_record(path_of(cfg, "prepared_dir"), image_id)["planogram"]
         base_report = auditor.compare(observed, planogram)
@@ -63,6 +63,8 @@ def compliance_metrics(cfg: dict, auditor, observed_by_image: dict, split: str, 
             for kind in by_kind:
                 for key in ("injected", "detected"):
                     by_kind[kind][key] += score["by_kind"][kind][key]
+            for key, value in score["confusion"].items():
+                confusion[key] = confusion.get(key, 0) + value
 
     def pct(a, b):
         return round(100.0 * a / max(1, b), 2)
@@ -74,6 +76,7 @@ def compliance_metrics(cfg: dict, auditor, observed_by_image: dict, split: str, 
         "exact_type_pct": pct(totals["exact_type"], totals["injected"]),
         "unchanged_slots": totals["unchanged"], "false_alarm_pct": pct(totals["false_alarms"], totals["unchanged"]),
         "by_kind": {k: {**v, "detected_pct": pct(v["detected"], v["injected"])} for k, v in by_kind.items()},
+        "confusion": dict(sorted(confusion.items())),
         "baseline": {**baseline, "compliance_pct": pct(baseline["correct"], baseline["slots"]),
                      "false_alarm_pct": pct(baseline["slots"] - baseline["correct"], baseline["slots"]),
                      "extras_per_image": round(baseline["extra"] / max(1, len(observed_by_image)), 2)},

@@ -28,6 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from . import colour
+from .openset import combine
 from .features import Embedder, gallery_views, load_rgb
 
 
@@ -128,25 +129,40 @@ class GalleryIndex:
             start += dim
         return slices
 
-    def similarities(self, query: dict, layout_weight: float = 0.0, hue_weight: float = 0.0) -> np.ndarray:
-        """Score of every query crop against every product -> ``[n_queries, n_products]``.
+    def components(self, query: dict, names=None) -> dict:
+        """Score matrices ``[n_queries, n_products]`` of every cue: one per backbone, plus colour.
 
-        ``query`` comes from :func:`describe`.  Only the backbones the query was embedded with
-        are compared, so a method may use a subset of the backbones stored in the index.
+        ``names`` limits the work to the cues that are actually used (weight != 0).
         """
+        names = set(names) if names is not None else set(query["backbones"]) | {"layout", "hue"}
         gallery_slices = self.block_slices()
-        scores = np.zeros((len(query["vectors"]), len(self.skus)), dtype=np.float32)
-        start = 0
+        out, start = {}, 0
         for name, dim in zip(query["backbones"], query["block_dims"]):
-            scores += query["vectors"][:, start:start + dim] @ self.arrays["vectors"][:, gallery_slices[name]].T
-            start += dim                                                               # sum of cosine similarities
-        for begin in range(0, len(scores), 64):                                        # chunked to limit memory
-            chunk = slice(begin, begin + 64)
-            if layout_weight:
-                scores[chunk] += layout_weight * colour.layout_similarity(query["layout"][chunk], self.arrays["layout"])
-            if hue_weight:
-                scores[chunk] += hue_weight * colour.hue_similarity(query["hue"][chunk], self.arrays["hue"])
-        return scores
+            if name in names:                                                          # cosine similarity
+                out[name] = query["vectors"][:, start:start + dim] @ self.arrays["vectors"][:, gallery_slices[name]].T
+            start += dim
+        for name, function in (("layout", colour.layout_similarity), ("hue", colour.hue_similarity)):
+            if name in names:
+                out[name] = np.concatenate(                                            # chunked to limit memory
+                    [function(query[name][i:i + 64], self.arrays[name]) for i in range(0, len(query[name]), 64)]
+                    or [np.zeros((0, len(self.skus)), np.float32)]).astype(np.float32)
+        return out
+
+    def as_query(self) -> dict:
+        """The gallery rows in query form (used for gallery-vs-gallery statistics)."""
+        return {"vectors": self.arrays["vectors"], "layout": self.arrays["layout"], "hue": self.arrays["hue"],
+                "backbones": list(self.meta["backbones"]), "block_dims": list(self.meta["block_dims"])}
+
+    def self_components(self, names=None) -> dict:
+        """Gallery-vs-gallery cue matrices ``[n_products, n_products]`` (for class-wise calibration)."""
+        return self.components(self.as_query(), names)
+
+    def similarities(self, query: dict, layout_weight: float = 0.0, hue_weight: float = 0.0) -> np.ndarray:
+        """Sum of the backbone cosines plus weighted colour similarities -> ``[n_queries, n_products]``."""
+        weights = {name: 1.0 for name in query["backbones"]}
+        weights.update(layout=float(layout_weight), hue=float(hue_weight))
+        used = [name for name, w in weights.items() if w]
+        return combine(self.components(query, used), weights)
 
     # ------------------------------------------------------------------ disk
     def save(self, directory) -> None:

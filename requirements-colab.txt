@@ -1,5 +1,4 @@
-# Colab already ships torch, torchvision, numpy, opencv and pillow (CUDA builds) - do not replace them.
+# Colab already ships torch, torchvision, numpy, opencv, pillow, matplotlib and PyYAML (CUDA builds) -
+# do not replace them. Gradio is installed only by the optional demo cell.
 ultralytics==8.4.212
 open_clip_torch==4.2.2
-gradio==6.32.0
-pytest

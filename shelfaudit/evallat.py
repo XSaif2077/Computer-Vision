@@ -44,6 +44,8 @@ def on_device(cfg: dict, device: str) -> dict:
     other = copy.deepcopy(cfg)
     other["detector"]["infer"]["device"] = device
     other["recognition"]["device"] = "cuda" if device == "0" else "cpu"
+    if device == "cpu":                                   # the CPU run uses its own (smaller) number of runs
+        other["eval"]["latency_runs"] = int(cfg["eval"].get("latency_runs_cpu", cfg["eval"]["latency_runs"]))
     return other
 
 
@@ -90,7 +92,7 @@ def crop_latency(cfg: dict, methods: list[str], split: str = "gp180_test") -> di
             crop = crops[i % len(crops)]
             _sync()
             start = time.perf_counter()
-            recognizer.scores([crop])
+            recognizer.analyse([crop])                      # ranking scores + open-set confidence
             _sync()
             if i >= warmup:
                 times.append(1000 * (time.perf_counter() - start))

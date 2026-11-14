@@ -127,7 +127,12 @@ def score_injection(truth: dict, report: dict, baseline_report: dict) -> dict:
     extra_detections = {e["detection"] for e in report["extras"]}
 
     result = {"injected": 0, "detected": 0, "unchanged": 0, "false_alarms": 0, "exact_type": 0,
-              "by_kind": {k: {"injected": 0, "detected": 0} for k in ("swap", "insert", "remove")}}
+              "by_kind": {k: {"injected": 0, "detected": 0} for k in ("swap", "insert", "remove")},
+              "confusion": {}}                                  # "<truth kind> -> <reported status>": count
+
+    def tally(kind: str, reported: str) -> None:
+        key = f"{kind} -> {reported}"
+        result["confusion"][key] = result["confusion"].get(key, 0) + 1
 
     def count(kind: str, detected: bool, exact: bool) -> None:
         result["injected"] += 1
@@ -138,6 +143,7 @@ def score_injection(truth: dict, report: dict, baseline_report: dict) -> dict:
 
     for slot in truth["slots"]:
         found = status[(slot["row"], slot["position"])]
+        tally(slot["kind"], found)
         if slot["kind"] == "unchanged":
             result["unchanged"] += 1
             result["false_alarms"] += int(found != CORRECT)
@@ -149,4 +155,5 @@ def score_injection(truth: dict, report: dict, baseline_report: dict) -> dict:
         if hits:
             extra_detections.discard(hits[0])       # one reported extra can explain only one removal
         count("remove", bool(hits), bool(hits))
+        tally("remove", "extra" if hits else "not reported")
     return result

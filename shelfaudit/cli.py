@@ -43,6 +43,12 @@ def cmd_splits(cfg, args):
     else:
         hashes = splits.verify_splits(cfg)
         print("all split lists match their committed SHA-256 hashes")
+        if (path_of(cfg, "prepared_dir") / "_summary.json").exists():
+            counts = splits.verify_data(cfg)
+            print(f"data check passed: {counts['gallery_products']} gallery products ({counts['unknown_products']} held out "
+                  f"as unknown), {counts['gp180_val']} validation / {counts['gp180_test']} test images prepared and valid")
+        else:
+            print("(run `python -m shelfaudit prepare` to also check the data on disk)")
     for name, digest in hashes.items():
         print(f"  {digest}  {name}")
 
@@ -212,7 +218,7 @@ def cmd_evaluate(cfg, args):
     from .evaluate import run_evaluate
 
     rows = run_evaluate(cfg, args.stages.split(","), skip_local=args.skip_local,
-                        methods=args.methods.split(",") if args.methods else None)
+                        methods=args.methods.split(",") if args.methods else None, skip_done=args.skip_done)
     print()
     for key, row in rows.items():
         print(f"{key}  {row['status']:12s} {row['measured']}")
@@ -294,7 +300,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("evaluate", help="reproduce every reported number on the test split")
     p.add_argument("--stages", default="all",
-                   help="comma list of: recognition, detector, compliance, latency, failures (default: all)")
+                   help="comma list of: recognition, detector, compliance, failures, examples, latency, figures "
+                        "(default: all)")
+    p.add_argument("--skip-done", action="store_true",
+                   help="skip stages whose result file already exists (resume after a disconnect)")
     p.add_argument("--skip-local", action="store_true", help="skip the slow ORB baseline")
     p.add_argument("--methods", help="comma list of recognition methods (default: all)")
     p.set_defaults(func=cmd_evaluate)

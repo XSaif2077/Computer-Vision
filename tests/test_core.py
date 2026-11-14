@@ -223,3 +223,38 @@ def test_add_and_remove_sku_without_retraining(tmp_path):
     reloaded = GalleryIndex.load(tmp_path / "idx")
     assert reloaded.skus == index.skus and reloaded.remove_sku("blue") == 1 and reloaded.remove_sku("blue") == 0
     assert reloaded.skus[int(reloaded.similarities(query).argmax())] != "blue"
+
+
+# ----------------------------------------------------------------------------- open-set rules (F3 / A4)
+def test_open_set_rules_and_leave_product_out():
+    from shelfaudit import openset
+
+    # 3 crops, 3 products; crop 0 = clear product 0, crop 1 = ambiguous between 1 and 2, crop 2 = clear product 2
+    s = np.float32([[0.9, 0.2, 0.1], [0.2, 0.6, 0.58], [0.1, 0.3, 0.8]])
+    margin = openset.confidence(s, s, "margin", 1.0)
+    assert margin[0] > margin[2] > margin[1]                               # ambiguity lowers confidence
+    ratio = openset.confidence(s, s, "ratio")
+    assert abs(ratio[1] - (1 - 0.58 / 0.6)) < 1e-6
+    stats = (np.float32([0.2, 0.2, 0.2]), np.float32([0.1, 0.1, 0.1]))
+    z = openset.confidence(s, s, "znorm", 0.0, stats)
+    assert abs(z[0] - (0.9 - 0.2) / 0.1) < 1e-4
+    view = openset.lpo_view(s, s, ["a", "b", "c"], ["a", "b", "c"], "margin", 1.0)
+    assert view["correct"].all() and len(view["unknown_conf"]) == 3
+    assert view["unknown_conf"][0] < view["known_conf"][0] and view["unknown_conf"][2] < view["known_conf"][2]
+    # crop 1 resembled products 1 and 2 equally; with product 1 removed only ONE look-alike is left, so the
+    # margin grows and the unknown crop looks MORE confident than before - the typical A4 failure (sibling variants)
+    assert view["unknown_conf"][1] > view["known_conf"][1]
+    threshold = openset.threshold_for_drop(view, max_drop_pp=0.0)          # may not lose any correct crop
+    assert (view["known_conf"] >= threshold).all()
+    m = openset.metrics(view, threshold)
+    assert m["known_top1_drop_pp"] == 0.0 and 0.0 <= m["unknown_rejected_pct"] <= 100.0
+
+
+def test_injection_confusion_table():
+    plan = {"rows": [["A", "B", "C", "D"], ["E", "F", "G"]]}
+    observations = perfect_observer(plan)
+    baseline = audit(plan, observations)
+    edited, truth = violations.inject_violations(plan, seed="confusion")
+    score = violations.score_injection(truth, audit(edited, observations), baseline)
+    assert sum(score["confusion"].values()) == len(truth["slots"]) + len(truth["removed"])
+    assert all(key.split(" -> ")[0] in ("unchanged", "swap", "insert", "remove") for key in score["confusion"])

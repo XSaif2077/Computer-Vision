@@ -55,6 +55,7 @@ detector:
     cache: false
     patience: 100
     close_mosaic: 1                     # keep mosaic augmentation on until the last epoch (short schedule)
+    min_continue_hours: 0.2             # after a disconnect, continue training only if this much budget is left
   infer:
     mode: multiscale                    # single | multiscale | tiled   (chosen on validation, see tuned.yaml)
     imgsz: 960                          # network input size for `single`
@@ -179,9 +180,11 @@ violations:
 eval:
   iou_threshold: 0.5
   latency_runs: 100                     # C9: >= 100 runs after warm-up
+  latency_runs_cpu: 100                 # CPU pipeline runs (slow: about 6-10 s each on Colab)
   latency_warmup: 10
-  failure_cases: 12                     # C7: >= 10 (per failure type)
-  ablation_images: 200                  # SKU-110K test-subset images used for the inference-mode ablation
+  failure_cases_per_cause: 4            # C7: >= 10 failure images in total, grouped by cause
+  ablation_images: 100                  # SKU-110K test-subset images used for the inference-mode ablation
+  examples: 3                           # test images exported as annotated audit examples
 
 demo:
   server_port: 7860

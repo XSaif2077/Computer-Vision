@@ -19,6 +19,8 @@ import numpy as np
 import torch
 from PIL import Image, ImageOps
 
+DINOV2_COMMIT = "7764ea0f912e53c92e82eb78a2a1631e92725fc8"   # facebookresearch/dinov2 code used by torch.hub
+
 # per-channel normalisation each network was trained with
 NORMALISATION = {
     "imagenet": (np.array([0.485, 0.456, 0.406], np.float32), np.array([0.229, 0.224, 0.225], np.float32)),
@@ -68,6 +70,32 @@ def letterbox_square(image: np.ndarray, size: int, pad: bool, fill=(124, 116, 10
 
 
 # --------------------------------------------------------------------------- backbones
+def _load_dinov2(name: str):
+    """DINOv2 from torch.hub at a pinned code revision (reproducibility, C10).
+
+    ``skip_validation`` avoids the GitHub API call that is often rate-limited on shared Colab
+    machines.  If the zip download fails anyway, the repository is cloned with git at the same
+    commit and loaded locally.  ``DINOV2_REPO`` may point to an existing local clone.
+    """
+    import subprocess
+    from pathlib import Path
+
+    local = os.environ.get("DINOV2_REPO")
+    if local and os.path.isdir(local):
+        return torch.hub.load(local, name, source="local", trust_repo=True, verbose=False)
+    try:
+        return torch.hub.load(f"facebookresearch/dinov2:{DINOV2_COMMIT}", name, source="github", trust_repo=True,
+                              skip_validation=True, verbose=False)
+    except Exception as error:                               # network hiccup or blocked zip download
+        clone = Path(torch.hub.get_dir()) / f"dinov2_git_{DINOV2_COMMIT[:10]}"
+        if not (clone / "hubconf.py").exists():
+            print(f"torch.hub download failed ({error}); cloning DINOv2 with git instead", flush=True)
+            subprocess.run(["git", "clone", "--quiet", "https://github.com/facebookresearch/dinov2.git", str(clone)],
+                           check=True)
+            subprocess.run(["git", "-C", str(clone), "checkout", "--quiet", DINOV2_COMMIT], check=True)
+        return torch.hub.load(str(clone), name, source="local", trust_repo=True, verbose=False)
+
+
 def load_backbone(name: str, device: str):
     """Return a frozen feature extractor that maps a batch of images to one vector per image."""
     if name == "resnet50":
@@ -77,9 +105,7 @@ def load_backbone(name: str, device: str):
         model.fc = torch.nn.Identity()  # drop the 1000-class ImageNet classifier, keep the 2048-d pooled features
     elif name.startswith("dinov2_"):
         # torch.hub downloads the official code + weights once and caches them (~/.cache/torch/hub).
-        repo = os.environ.get("DINOV2_REPO", "facebookresearch/dinov2:main")
-        source = "local" if os.path.isdir(repo) else "github"
-        model = torch.hub.load(repo, name, source=source, trust_repo=True, verbose=False)
+        model = _load_dinov2(name)
     elif name == "clip_vitb32":
         import open_clip
 

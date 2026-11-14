@@ -3,16 +3,17 @@
 _Last update: 2026-11-15 00:50 (Dhaka)_
 
 ## State
-All code is written and smoke-tested end to end on CPU with a small stand-in detector
-(18 unit tests pass; `prepare-sku110k`, `train`, `tune`, `evaluate` (all stages), `audit`,
-`inject`, `add-sku`, `remove-sku`, demo UI build were each run at least once).
+_Pre-flight audit done 2026-11-15 01:35 (Dhaka)._ All code is written; 20 unit tests pass; `tune` and
+`evaluate` (all 7 stages, all 9 recognition methods incl. ORB) ran end to end on CPU with a small
+Tea-only protocol and a stand-in detector, including the `--skip-done` resume path. NOT tested here
+(no GPU in the AI sandbox): CUDA execution, the full-size SKU-110K download, real detector training.
 
 **NEXT STEP (needs the student): run the Colab notebook on a T4.**
 1. Upload the 4 files in `E:\CV\colab_upload` (code zip + 3 data tars) to Google Drive `MyDrive/cse437_p5/`.
-2. Open `CSE437_P5_colab_run_all.ipynb` in Colab, runtime T4 GPU, Run all (about 3 hours, keep the tab open).
+2. Open `CSE437_P5_colab_run_all.ipynb` in Colab, runtime T4 GPU, Run all (about 3-3.5 hours, keep the tab open).
 3. Download `colab_outputs.zip` (also saved in the Drive folder) into `E:\CV`.
 Then, in a new AI session: unpack it into this repo (`artifacts/`, `results/`, `configs/tuned.yaml`),
-look at `results/summary.md` and the failure images, and write the IEEE report from the real numbers.
+look at `results/summary.md`, `results/failures/failures.md`, `results/figures/`, and write the IEEE report.
 
 ## Still to do after the Colab run
 * IEEE report (6-8 pages, .docx in IEEE two-column layout) from `results/*.json`.
