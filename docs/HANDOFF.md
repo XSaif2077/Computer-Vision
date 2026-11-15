@@ -1,24 +1,22 @@
 # HANDOFF - where the project stands (updated by the AI assistant at every milestone)
 
-_Last update: 2026-11-15 00:50 (Dhaka)_
+_Last update: 2026-11-15 (Dhaka), local Windows plan_
 
 ## State
-_Pre-flight audit done 2026-11-15 01:35 (Dhaka)._ All code is written; 20 unit tests pass; `tune` and
-`evaluate` (all 7 stages, all 9 recognition methods incl. ORB) ran end to end on CPU with a small
-Tea-only protocol and a stand-in detector, including the `--skip-done` resume path. NOT tested here
-(no GPU in the AI sandbox): CUDA execution, the full-size SKU-110K download, real detector training.
+_2026-11-15 (Dhaka): moved to the Windows PC._ Colab cells 1-6 finished: the detector is TRAINED
+(YOLO11s, 17 epochs, 1.706 h, VALIDATION mAP@0.5 0.937, `MyDrive/cse437_p5/sku110k_yolo11s.pt` on
+Drive account 1). Colab then lost the GPU; the rest runs locally - see `docs/LOCAL_WINDOWS.md`.
+21 unit tests pass; the local flow (`check-weights`, `prepare-sku110k --test-only`, `adopt`, `tune` skip,
+`evaluate --skip-done`, `pack`) was tested end to end on CPU with a small protocol. NOT tested by the
+assistant: the PowerShell scripts (no PowerShell in its sandbox), CUDA on the PC, the real checkpoint.
 
-**NEXT STEP (needs the student): run the Colab notebook on a T4.**
-1. Upload the 4 files in `E:\CV\colab_upload` (code zip + 3 data tars) to Google Drive `MyDrive/cse437_p5/`.
-2. Open `CSE437_P5_colab_run_all.ipynb` in Colab, runtime T4 GPU, Run all (about 3-3.5 hours, keep the tab open).
-3. Download `colab_outputs.zip` (also saved in the Drive folder) into `E:\CV`.
-Then, in a new AI session: unpack it into this repo (`artifacts/`, `results/`, `configs/tuned.yaml`),
-look at `results/summary.md`, `results/failures/failures.md`, `results/figures/`, and write the IEEE report.
+**NEXT STEP (student):** download the checkpoint from Drive 1 to `E:\CV\sku110k_yolo11s.pt`, install
+Python 3.12, then in PowerShell: `setup.ps1`, `run_local.ps1` (section 3 of `docs/LOCAL_WINDOWS.md`).
 
-## Still to do after the Colab run
-* IEEE report (6-8 pages, .docx in IEEE two-column layout) from `results/*.json`.
-* Error analysis: group the exported failure images by cause (C7).
-* Fill section 5 of `docs/AI_USAGE_LOG.md`; test the demo on the laptop.
+## Still to do after the local run
+* IEEE report (6-8 pages, IEEE two-column) from `E:\CV\work\results\*.json` and figures.
+* Error analysis: check the exported failure images grouped by cause (C7).
+* Fill section 5 of `docs/AI_USAGE_LOG.md`; rehearse the demo (`run_local.ps1 -Steps demo`).
 
 ## What to expect (from CPU smoke tests - NOT reportable numbers)
 * A1: stand-in YOLO11n (598 images, 6 epochs) already reached mAP@0.5 0.83 -> the real run should pass.

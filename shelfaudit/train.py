@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .config import path_of
 from . import data
+from .prepare import sha256_of_file
 
 
 # --------------------------------------------------------------------------- dataset
@@ -51,7 +52,7 @@ def _save_image(raw: bytes, target: Path, max_side: int) -> None:
     target.write_bytes(raw)
 
 
-def prepare_sku110k(cfg: dict) -> dict:
+def prepare_sku110k(cfg: dict, test_only: bool = False) -> dict:
     """Download (if needed) and convert SKU-110K into the layout Ultralytics expects.
 
     Result:  ``<sku110k_root>/images/*.jpg``, ``labels/*.txt`` (``0 xc yc w h``, normalised) and
@@ -64,10 +65,14 @@ def prepare_sku110k(cfg: dict) -> dict:
     """
     from concurrent.futures import ThreadPoolExecutor
 
+    wanted = set(data.read_list(path_of(cfg, "splits_dir") / "sku110k_test_subset.txt")) if test_only else None
+
     root = path_of(cfg, "sku110k_root")
     images, labels, annotations = root / "images", root / "labels", root / "annotations"
     max_side = int(cfg["sku110k"].get("train_max_side", 0))
-    marker = root / ".download_complete"                   # written only after the whole archive was read
+    marker = root / (".download_complete_test_only" if test_only else ".download_complete")  # written at the end
+    if test_only and (root / ".download_complete").exists():
+        marker = root / ".download_complete"                # a full download also contains the test subset
     if not marker.exists():
         root.mkdir(parents=True, exist_ok=True)
         print(f"downloading + extracting SKU-110K (about 12 GB) to {root} ...", flush=True)
@@ -81,6 +86,8 @@ def prepare_sku110k(cfg: dict) -> dict:
                         continue
                     target = root / parts[0] / parts[1]
                     target.parent.mkdir(parents=True, exist_ok=True)
+                    if parts[0] == "images" and wanted is not None and parts[1] not in wanted:
+                        continue                                       # --test-only: keep the A1 subset only
                     raw = archive.extractfile(member).read()
                     if parts[0] == "annotations":
                         target.write_bytes(raw)
@@ -114,6 +121,9 @@ def prepare_sku110k(cfg: dict) -> dict:
         for name, rows in boxes_per_image.items():
             (labels / f"{Path(name).stem}.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
         names = sorted(boxes_per_image)
+        if test_only and split != "test":
+            # the detector library insists on train/val lists; they are never used for training here
+            names = sorted(n for n in present if n.startswith("test_"))
         (root / f"{split}.txt").write_text("".join(f"./images/{n}\n" for n in names), encoding="utf-8")
         summary[split] = {"images": len(names), "boxes": sum(len(v) for v in boxes_per_image.values())}
     return summary
@@ -153,7 +163,7 @@ def _fitness(checkpoint: Path) -> float:
     return float(value) if value is not None else -1.0
 
 
-def train_detector(cfg: dict) -> dict:
+def train_detector(cfg: dict, force: bool = False) -> dict:
     """Fine-tune YOLO on SKU-110K inside the configured time budget; returns a small training record.
 
     Safe to run again after a disconnected Colab session:
@@ -174,6 +184,14 @@ def train_detector(cfg: dict) -> dict:
     record = json.loads(record_file.read_text()) if record_file.exists() else {"sessions": [], "train_hours": 0.0}
 
     remaining = float(settings["time_hours"]) - record["train_hours"]
+    target = path_of(cfg, "detector_weights")
+    if not record["sessions"] and target.exists() and not force:
+        raise SystemExit(f"trained weights already exist at {target} but there is no training record here.\n"
+                         "Refusing to start a new training run. Use `python -m shelfaudit check-weights` to verify "
+                         "them, copy detector_training.json into the results folder, or pass --force to retrain.")
+    if (path_of(cfg, "sku110k_root") / ".download_complete_test_only").exists() and \
+            not (path_of(cfg, "sku110k_root") / ".download_complete").exists():
+        raise SystemExit("only the SKU-110K test subset is on disk (prepare-sku110k --test-only); training needs the full set")
     if record.get("completed"):
         print(f"training already completed ({record['train_hours']:.2f} h); keeping the existing weights")
     elif record["sessions"] and remaining < float(settings.get("min_continue_hours", 0.2)):
@@ -217,7 +235,6 @@ def train_detector(cfg: dict) -> dict:
 
     if not best.exists():
         raise FileNotFoundError(f"no trained weights at {best}; look at the training log above")
-    target = path_of(cfg, "detector_weights")
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.resolve() != best.resolve():
         shutil.copy2(best, target)
@@ -229,3 +246,56 @@ def train_detector(cfg: dict) -> dict:
     record["best_fitness"] = _fitness(best)
     record_file.write_text(json.dumps(record, indent=1))
     return record
+
+
+def inspect_checkpoint(cfg: dict, path=None) -> dict:
+    """Verify that a detector file is OUR trained SKU-110K model (not the COCO-pretrained download).
+
+    Writes ``results/detector_checkpoint.json``.  If no training record exists locally, a record is
+    reconstructed from the training history stored inside the checkpoint (marked as such).
+    """
+    import torch
+    from ultralytics import YOLO
+
+    configured = path_of(cfg, "detector_weights")
+    path = Path(path) if path else configured
+    if not path.exists():
+        raise FileNotFoundError(f"detector weights not found: {path}")
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    model = ckpt.get("ema") or ckpt.get("model")
+    names = dict(getattr(model, "names", {}) or {})
+    args = ckpt.get("train_args") or {}
+    metrics = ckpt.get("train_metrics") or {}
+    history = ckpt.get("train_results") or {}
+    seconds = [float(t) for t in history.get("time", []) if t is not None]
+    info = {
+        "path": str(path), "sha256": sha256_of_file(path), "size_mb": round(path.stat().st_size / 1e6, 1),
+        "classes": names, "train_data": str(args.get("data", "")), "base_model": str(args.get("model", "")),
+        "imgsz": args.get("imgsz"), "time_budget_hours": args.get("time"), "seed": args.get("seed"),
+        "epochs_trained": len(history.get("epoch", [])) or None,
+        "training_hours_from_history": round(max(seconds) / 3600, 3) if seconds else None,
+        "validation_map50": metrics.get("metrics/mAP50(B)"), "validation_map50_95": metrics.get("metrics/mAP50-95(B)"),
+        "fitness": metrics.get("fitness"), "saved": ckpt.get("date"), "ultralytics_version": ckpt.get("version"),
+    }
+    checks = {
+        "single class 'object'": names == {0: "object"},
+        "trained on SKU-110K": "sku110k" in info["train_data"].lower(),
+        "has validation metrics": info["validation_map50"] is not None,
+        "not the COCO-pretrained file": len(names) != 80,
+    }
+    YOLO(str(path))                                          # must load with the detector library
+    info["checks"] = checks
+    info["verified"] = all(checks.values())
+    if path.resolve() != configured.resolve():           # checking some other file: report only
+        return info
+    results_dir = path_of(cfg, "results_dir")
+    results_dir.mkdir(parents=True, exist_ok=True)
+    (results_dir / "detector_checkpoint.json").write_text(json.dumps(info, indent=1, default=str))
+    record_file = results_dir / "detector_training.json"
+    if info["verified"] and not record_file.exists():
+        record_file.write_text(json.dumps({
+            "reconstructed_from_checkpoint": True, "completed": True, "sessions": [{"device": "Tesla T4 (Colab)",
+            "hours": info["training_hours_from_history"]}], "train_hours": info["training_hours_from_history"],
+            "epochs_completed_last_session": info["epochs_trained"], "best_fitness": info["fitness"],
+            "weights": str(path)}, indent=1))
+    return info

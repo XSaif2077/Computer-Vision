@@ -1,0 +1,15 @@
+# Windows 10/11 PC, Python 3.12 (64-bit).  Install torch FIRST from the PyTorch index:
+#   NVIDIA GPU (driver >= 527):  pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu126
+#   no usable NVIDIA GPU:        pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+# then:                          pip install -r requirements-windows.txt
+# (scripts/windows/setup.ps1 does all of this.)  torch 2.14.1 is used instead of 2.15.0 because
+# 2.15.0 has Windows CUDA wheels only for CUDA 13.2, which needs a very new driver.
+ultralytics==8.4.212
+open_clip_torch==4.2.2
+numpy==2.5.4
+opencv-python==5.0.0.93
+pillow==13.0.0
+PyYAML==6.0.3
+gradio==6.32.0
+matplotlib==3.11.2
+pytest==9.2.0

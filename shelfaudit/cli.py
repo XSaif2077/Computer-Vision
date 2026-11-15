@@ -193,7 +193,7 @@ def cmd_prepare_sku110k(cfg, args):
     """Download SKU-110K (about 12 GB) and convert its annotations to YOLO labels."""
     from .train import prepare_sku110k
 
-    for split, info in prepare_sku110k(cfg).items():
+    for split, info in prepare_sku110k(cfg, test_only=args.test_only).items():
         print(f"SKU-110K {split}: {info['images']} images, {info['boxes']} boxes")
 
 
@@ -201,27 +201,84 @@ def cmd_train(cfg, args):
     """F1: fine-tune the product detector on SKU-110K within the configured GPU-time budget."""
     from .train import train_detector
 
-    record = train_detector(cfg)
+    record = train_detector(cfg, force=args.force)
     print(f"detector trained for {record['train_hours']:.2f} h in total -> {record['weights']}")
 
 
 def cmd_tune(cfg, args):
     """Choose every threshold on the VALIDATION split and write configs/tuned.yaml (C4)."""
-    from .evaluate import run_tune
+    from .evaluate import run_tune, tuning_is_current
 
+    if not args.force and tuning_is_current(cfg):
+        print("validation tuning is already done for these detector weights - skipped (use --force to redo)")
+        return
     run_tune(cfg, skip_local=args.skip_local, methods=args.methods.split(",") if args.methods else None)
     print("validation tuning finished -> configs/tuned.yaml, results/tuning_validation.json")
 
 
 def cmd_evaluate(cfg, args):
     """Reproduce every reported number on the TEST split -> results/*.json and results/summary.md."""
-    from .evaluate import run_evaluate
+    from .evaluate import run_evaluate, tuning_is_current
 
+    if not tuning_is_current(cfg) and not args.allow_untuned:
+        raise SystemExit("validation tuning is missing or was made for other detector weights.\n"
+                         "Run `python -m shelfaudit tune` (or `adopt`) first; test numbers must use settings "
+                         "chosen on validation for THESE weights (C4). --allow-untuned overrides this.")
     rows = run_evaluate(cfg, args.stages.split(","), skip_local=args.skip_local,
                         methods=args.methods.split(",") if args.methods else None, skip_done=args.skip_done)
     print()
     for key, row in rows.items():
         print(f"{key}  {row['status']:12s} {row['measured']}")
+
+
+def cmd_check_weights(cfg, args):
+    """Verify that the detector weights are the trained SKU-110K model (never the pretrained file)."""
+    from .train import inspect_checkpoint
+
+    info = inspect_checkpoint(cfg, args.weights)
+    for name, ok in info["checks"].items():
+        print(f"  [{'OK' if ok else 'FAIL'}] {name}")
+    print(f"weights: {info['path']} ({info['size_mb']} MB, sha256 {info['sha256'][:16]}...)")
+    print(f"trained on: {info['train_data']} | epochs: {info['epochs_trained']} | hours: "
+          f"{info['training_hours_from_history']} | VALIDATION mAP@0.5: {info['validation_map50']}")
+    if not info["verified"]:
+        raise SystemExit("NOT the trained SKU-110K detector - do not use these weights")
+    print("verified: this is the trained SKU-110K detector")
+
+
+def cmd_adopt(cfg, args):
+    """Re-use indexes, caches and (verified) validation tuning from another folder, e.g. a Drive download."""
+    from .adopt import adopt
+
+    report = adopt(cfg, args.source, tuning=not args.no_tuning)
+    print("adoption report appended to results/adoption.json")
+    if args.no_tuning:
+        return
+    status = report["tuning"]["status"]
+    print("tuning: " + status + ("" if status == "adopted" else "  ->  run `python -m shelfaudit tune`"))
+
+
+def cmd_pack(cfg, args):
+    """Bundle results, tuned settings, the main gallery index and the checkpoint record into one zip."""
+    import zipfile
+
+    from .config import REPO_ROOT
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    results, main = path_of(cfg, "results_dir"), cfg["recognition"]["method"]
+    sources = [(results, "results"), (path_of(cfg, "index_dir") / main, f"artifacts/index/{main}")]
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        tuned = Path(cfg["_config_path"]).with_name("tuned.yaml")
+        if tuned.exists():
+            z.write(tuned, "configs/tuned.yaml")
+        for base, arc in sources:
+            for f in sorted(base.rglob("*")) if base.exists() else []:
+                if f.is_file():
+                    z.write(f, f"{arc}/{f.relative_to(base).as_posix()}")
+        if args.with_weights and path_of(cfg, "detector_weights").exists():
+            z.write(path_of(cfg, "detector_weights"), "artifacts/detector/sku110k_yolo11s.pt")
+    print(f"{out} ({out.stat().st_size / 1e6:.1f} MB)")
 
 
 def cmd_demo(cfg, args):
@@ -288,20 +345,39 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_inject)
 
     p = sub.add_parser("prepare-sku110k", help="download + convert SKU-110K (needed for training and A1 only)")
+    p.add_argument("--test-only", action="store_true",
+                   help="keep only the fixed 600-image test subset (enough for A1; the archive is still streamed)")
     p.set_defaults(func=cmd_prepare_sku110k)
 
     p = sub.add_parser("train", help="F1: fine-tune the detector on SKU-110K (GPU, <= 2 h)")
+    p.add_argument("--force", action="store_true", help="train even if trained weights already exist")
     p.set_defaults(func=cmd_train)
+
+    p = sub.add_parser("check-weights", help="verify the detector file is the trained SKU-110K model")
+    p.add_argument("--weights", default=None, help="file to check (default: paths.detector_weights)")
+    p.set_defaults(func=cmd_check_weights)
+
+    p = sub.add_parser("adopt", help="re-use indexes, caches and verified tuning from another folder (Drive copy)")
+    p.add_argument("--from", dest="source", required=True, help="folder that contains artifacts/, results/, tuned.yaml")
+    p.add_argument("--no-tuning", action="store_true", help="adopt indexes and caches only")
+    p.set_defaults(func=cmd_adopt)
+
+    p = sub.add_parser("pack", help="zip results + tuned settings + main gallery index for submission")
+    p.add_argument("--out", default="outputs/local_outputs.zip")
+    p.add_argument("--with-weights", action="store_true", help="also include the detector weights (19 MB)")
+    p.set_defaults(func=cmd_pack)
 
     p = sub.add_parser("tune", help="choose thresholds on the validation split -> configs/tuned.yaml")
     p.add_argument("--skip-local", action="store_true", help="skip the slow ORB baseline")
     p.add_argument("--methods", help="comma list of recognition methods (default: all)")
+    p.add_argument("--force", action="store_true", help="redo tuning even if it is current")
     p.set_defaults(func=cmd_tune)
 
     p = sub.add_parser("evaluate", help="reproduce every reported number on the test split")
     p.add_argument("--stages", default="all",
                    help="comma list of: recognition, detector, compliance, failures, examples, latency, figures "
                         "(default: all)")
+    p.add_argument("--allow-untuned", action="store_true", help="evaluate even if tuning is not current")
     p.add_argument("--skip-done", action="store_true",
                    help="skip stages whose result file already exists (resume after a disconnect)")
     p.add_argument("--skip-local", action="store_true", help="skip the slow ORB baseline")

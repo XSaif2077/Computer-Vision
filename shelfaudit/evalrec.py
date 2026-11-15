@@ -126,7 +126,8 @@ def scored(cfg: dict, method: str, split: str, log=print) -> dict:
             import multiprocessing as mp
 
             log(f"scoring {len(crops)} {split} crops with {method} (classical, CPU) ...")
-            workers = max(1, mp.cpu_count())
+            limit = int(cfg["eval"].get("local_workers", 0) or 0)     # each process holds the whole index
+            workers = max(1, min(mp.cpu_count(), limit or 8))
             chunks = [crops[i::workers] for i in range(workers)]
             with mp.get_context("spawn").Pool(workers) as pool:
                 parts = pool.map(_orb_worker, [(str(recognizer.index_dir), chunk) for chunk in chunks])

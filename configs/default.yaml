@@ -179,6 +179,7 @@ violations:
 # ----------------------------------------------------------------------------- evaluation
 eval:
   iou_threshold: 0.5
+  local_workers: 0          # processes for ORB/SIFT scoring (0 = number of CPU cores, at most 8)
   latency_runs: 100                     # C9: >= 100 runs after warm-up
   latency_runs_cpu: 100                 # CPU pipeline runs (slow: about 6-10 s each on Colab)
   latency_warmup: 10

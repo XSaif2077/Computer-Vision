@@ -258,3 +258,26 @@ def test_injection_confusion_table():
     score = violations.score_injection(truth, audit(edited, observations), baseline)
     assert sum(score["confusion"].values()) == len(truth["slots"]) + len(truth["removed"])
     assert all(key.split(" -> ")[0] in ("unchanged", "swap", "insert", "remove") for key in score["confusion"])
+
+
+def test_results_of_other_weights_are_never_mixed(tmp_path):
+    import json
+
+    import pytest
+
+    from shelfaudit.config import load_config
+    from shelfaudit.evaluate import _check_run_identity, tuning_is_current
+
+    weights = tmp_path / "w.pt"
+    weights.write_bytes(b"weights A")
+    cfg = load_config(overrides=[f"paths.detector_weights={weights.as_posix()}",
+                                 f"paths.results_dir={(tmp_path / 'res').as_posix()}"])
+    res = tmp_path / "res"
+    res.mkdir()
+    _check_run_identity(cfg, res, skip_done=True)              # first run records the identity
+    _check_run_identity(cfg, res, skip_done=True)              # same weights: fine
+    weights.write_bytes(b"weights B")
+    with pytest.raises(SystemExit):
+        _check_run_identity(cfg, res, skip_done=True)          # resuming with other weights is refused
+    (res / "tuning_validation.json").write_text(json.dumps({"detector_sha256": "0" * 64}))
+    assert not tuning_is_current(cfg)                          # tuning of other weights is not current

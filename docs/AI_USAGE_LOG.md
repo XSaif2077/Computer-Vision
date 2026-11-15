@@ -39,11 +39,13 @@ what failed, and what the team verified or changed. **Team: fill in the last sec
 | 12 | Pre-flight audit before the GPU run found blockers: (a) a failed shell command in the notebook did not stop "Run all"; (b) torch.hub's GitHub API check is often rate-limited on Colab; (c) an interrupted SKU-110K download would have been mistaken for a complete one; (d) a short continuation session after a disconnect could overwrite a better `best.pt`; (e) several report artifacts (open-set curves, examples, failure causes, raw latency logs, detector PR plots on the test subset) were not generated. | Code review of every notebook cell and evaluation path; smoke test of `tune` + `evaluate` with all methods on a small protocol. | Fail-fast command runner; pinned DINOv2 commit with a git-clone fallback; download-complete marker; `completed` flag + fitness comparison between sessions; new figure/example/failure exporters; `--skip-done` resume. |
 | 13 | A4: the default open-set rule rejects only about 35 % of unknown products in a leave-product-out check on validation. | Validation experiment. | Added alternative rules (other cue weights, top-1/top-2 ratio, z-norm class-wise calibration) chosen on validation only, default kept as fallback; about 43 % on validation - still far below 70 %. |
 | 14 | In the smoke test (21 validation crops) the rule chosen on validation over-fitted (24 pp drop on test). | Smoke test. | Real validation has 235 known + 235 simulated unknown crops and the budget is 3 pp (2 pp safety margin); the test report shows default and chosen rule side by side. |
+| 15 | Moving from Colab to the Windows PC after training: the trained weights could be confused with the pretrained file, an accidental `train` could start a new training run, tuning or results made with other weights (second Drive account) could be mixed in, and a local GPU timing could be read as a T4 number. | Review of the recovery plan (2026-11-15). | `check-weights` (class list, training data, validation metrics, SHA-256); `train` refuses without a record unless `--force`; `adopt` re-uses indexes/caches and accepts tuning only after re-measuring its validation recall with the local weights; `evaluate` needs current tuning and refuses to mix results (`run_identity.json`); A6 is labelled "not measured on T4" on other hardware; SKU-110K `--test-only` keeps just the 600 test images. |
 
 ## 4. What the agent could NOT do
 
-* It has no GPU. Detector training and every number that needs the trained detector or a T4
-  (A1, A2, A5 full pipeline, A6) come from the Colab notebook run by the team.
+* It has no GPU. Detector training ran on Colab (T4); tuning and test evaluation were run by the team
+  on their own PC (`docs/LOCAL_WINDOWS.md`). The Windows PowerShell scripts could not be executed in the
+  agent's Linux sandbox; the Python commands they call were tested there.
 * It cannot judge the result of the live demo on the viva machine.
 
 ## 5. What the team verified or changed (TO BE COMPLETED BY THE TEAM)

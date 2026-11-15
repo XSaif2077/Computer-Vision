@@ -42,7 +42,9 @@ python -m shelfaudit demo                  # ONE COMMAND: demo      (Gradio, htt
 ```
 
 The whole GPU part (download, train, tune, evaluate, pack results) is automated in
-`notebooks/CSE437_P5_colab_run_all.ipynb` (Runtime: T4 GPU, about 3 hours).
+`notebooks/CSE437_P5_colab_run_all.ipynb` (Runtime: T4 GPU, about 3 hours). The detector was trained
+that way; tuning and evaluation can be finished on a Windows PC without retraining:
+`docs/LOCAL_WINDOWS.md` (`scripts/windows/*.ps1`, `requirements-windows.txt`).
 
 ### Everyday commands
 

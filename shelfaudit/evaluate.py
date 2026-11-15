@@ -13,6 +13,7 @@ import copy
 import itertools
 import json
 import time
+from pathlib import Path
 
 import torch
 
@@ -126,11 +127,52 @@ def run_tune(cfg: dict, skip_local: bool = False, methods: list[str] | None = No
     summary["compliance"] = {"chosen": chosen, "trials": trials, "boxes": "detector" if detections else "ground truth"}
     log(f"  chosen: {chosen}")
 
+    if has_detector(cfg):
+        from .prepare import sha256_of_file
+
+        summary["detector_sha256"] = sha256_of_file(path_of(cfg, "detector_weights"))
     evalrec.save_json(summary, results_dir / "tuning_validation.json")
     return summary
 
 
+def tuning_is_current(cfg: dict) -> bool:
+    """True if validation tuning was already done here for the CURRENT detector weights."""
+    from pathlib import Path
+
+    record = path_of(cfg, "results_dir") / "tuning_validation.json"
+    if not record.exists() or not Path(cfg["_config_path"]).with_name("tuned.yaml").exists():
+        return False
+    recorded = json.loads(record.read_text()).get("detector_sha256")
+    if not has_detector(cfg):
+        return recorded is None
+    from .prepare import sha256_of_file
+
+    return recorded == sha256_of_file(path_of(cfg, "detector_weights"))
+
+
 # =========================================================================== evaluate (test split)
+def run_identity(cfg: dict) -> dict:
+    """What the test results depend on: the detector weights and the validation-tuned settings."""
+    from pathlib import Path
+
+    from .prepare import sha256_of_file
+
+    tuned = Path(cfg["_config_path"]).with_name("tuned.yaml")
+    return {"detector_sha256": sha256_of_file(path_of(cfg, "detector_weights")) if has_detector(cfg) else None,
+            "tuned_sha256": sha256_of_file(tuned) if tuned.exists() else None}
+
+
+def _check_run_identity(cfg: dict, results_dir, skip_done: bool) -> None:
+    """Never mix stages computed with different weights / tuning in one results folder."""
+    file = results_dir / "run_identity.json"
+    now = run_identity(cfg)
+    if file.exists():
+        before = json.loads(file.read_text())
+        if before != now and skip_done:
+            raise SystemExit(f"{results_dir} holds results of a DIFFERENT detector or tuning ({file.name}).\n"
+                             "Use a new results folder (--set paths.results_dir=...) or run without --skip-done.")
+    file.write_text(json.dumps(now, indent=1))
+
 def run_evaluate(cfg: dict, stages: list[str], skip_local: bool = False, methods: list[str] | None = None,
                  skip_done: bool = False) -> dict:
     verify_splits(cfg)
@@ -138,6 +180,7 @@ def run_evaluate(cfg: dict, stages: list[str], skip_local: bool = False, methods
     results_dir = path_of(cfg, "results_dir")
     results_dir.mkdir(parents=True, exist_ok=True)
     gpu = torch.cuda.is_available()
+    _check_run_identity(cfg, results_dir, skip_done)
 
     def stage(name: str) -> bool:
         wanted = "all" in stages or name in stages
@@ -316,14 +359,20 @@ def write_summary(cfg: dict) -> dict:
                   f"false alarms {c['false_alarm_pct']:.1f} %", None)
     else:
         put("A5", "-", None)
-    if lat and "pipeline_gpu" in lat:
-        p, a = lat["pipeline_gpu"], lat["add_sku_gpu"]
-        cpu = lat.get("pipeline_cpu")
-        put("A6", f"{lat['hardware'].get('gpu', 'GPU')}: mean {p['mean_ms'] / 1000:.2f} s, p95 {p['p95_ms'] / 1000:.2f} s "
-                  f"per image ({p['runs']} runs)"
-                  + (f"; CPU mean {cpu['mean_ms'] / 1000:.2f} s, p95 {cpu['p95_ms'] / 1000:.2f} s ({cpu['runs']} runs)" if cpu else "")
-                  + f"; new SKU {a['mean_ms'] / 1000:.2f} s (p95 {a['p95_ms'] / 1000:.2f} s)",
-            p["p95_ms"] <= 5000 and a["p95_ms"] <= 30000)
+    if lat and ("pipeline_gpu" in lat or "pipeline_cpu" in lat):
+        device = "gpu" if "pipeline_gpu" in lat else "cpu"
+        p, a = lat[f"pipeline_{device}"], lat[f"add_sku_{device}"]
+        gpu_name = lat["hardware"].get("gpu", "")
+        cpu = lat.get("pipeline_cpu") if device == "gpu" else None
+        text = (f"{gpu_name or lat['hardware'].get('cpu', 'CPU')}: mean {p['mean_ms'] / 1000:.2f} s, p95 "
+                f"{p['p95_ms'] / 1000:.2f} s per image ({p['runs']} runs)"
+                + (f"; CPU mean {cpu['mean_ms'] / 1000:.2f} s, p95 {cpu['p95_ms'] / 1000:.2f} s ({cpu['runs']} runs)" if cpu else "")
+                + f"; new SKU {a['mean_ms'] / 1000:.2f} s (p95 {a['p95_ms'] / 1000:.2f} s)")
+        if "T4" in gpu_name:
+            put("A6", text, p["p95_ms"] <= 5000 and a["p95_ms"] <= 30000)
+        else:                                       # the target is defined on a Colab T4: do not claim it
+            put("A6", text + " - measured on this machine, NOT on a T4", None)
+            rows["A6"]["status"] = "not measured on T4"
     else:
         put("A6", "-", None)
 
@@ -333,9 +382,16 @@ def write_summary(cfg: dict) -> dict:
     lines += [f"| {k} | {v['target']} | {v['measured']} | {v['status']} |" for k, v in rows.items()]
     if training:
         sessions = training.get("sessions") or [{}]
-        lines += ["", f"Detector training: {training['train_hours']:.2f} GPU-hours in {len(sessions)} session(s) on "
-                      f"{sessions[-1].get('device', '?')}; validation fitness of the kept weights "
-                      f"{training.get('best_fitness', float('nan')):.4f}."]
+        hours, fitness = training.get("train_hours"), training.get("best_fitness")
+        lines += ["", f"Detector training: {hours if hours is None else round(hours, 2)} GPU-hours in "
+                      f"{len(sessions)} session(s) on {sessions[-1].get('device', '?')}; validation fitness of the "
+                      f"kept weights {fitness if fitness is None else round(fitness, 4)}"
+                      + (" (record rebuilt from the checkpoint)." if training.get("reconstructed_from_checkpoint") else ".")]
+    checkpoint = _load(results_dir / "detector_checkpoint.json")
+    if checkpoint and checkpoint.get("verified") and checkpoint.get("validation_map50") is not None:
+        lines += [f"Detector checkpoint `{Path(checkpoint['path']).name}` (sha256 {checkpoint['sha256'][:12]}...): "
+                  f"VALIDATION mAP@0.5 {checkpoint['validation_map50']:.3f} after {checkpoint['epochs_trained']} "
+                  "epochs. A1 above is measured on the fixed TEST subset."]
     if rec:
         lines += ["", "## Recognition methods (ground-truth test crops)", "",
                   "| Method | Top-1 % | Top-5 % | Unknown rejected % | Known top-1 drop (pp) | AUC | Index MB |",
