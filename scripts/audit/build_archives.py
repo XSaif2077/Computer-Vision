@@ -20,8 +20,10 @@ SKIP_DIRS = {"__pycache__", ".pytest_cache", "data", "runs", "outputs", "artifac
 
 
 def dataset_derived(p: Path) -> bool:
-    """Images that show dataset photos (as opposed to charts we drew)."""
+    """Images that show dataset photos (as opposed to charts we drew), incl. the full report that embeds them."""
     s = p.as_posix()
+    if "/figures_private/" in s or p.name in ("CSE437_P5_IEEE_Report.docx", "CSE437_P5_IEEE_Report.pdf"):
+        return True
     if p.suffix.lower() not in IMAGE_EXT:
         return False
     return any(k in s for k in ("/examples/", "/failures/", "/viva/")) or (
@@ -65,11 +67,29 @@ for f in (WORK / "LOCAL_RUN_REPORT.md", WORK / "tuned.yaml"):
 for f in sorted((WORK / "logs").glob("*")):
     if f.is_file():
         public.append((f, f"logs/{f.name}"))
+# IEEE report: public = text + charts + public docx/pdf (Fig. 6 omitted); private = full docx/pdf + failure montage
+REP = WORK / "report"
+for f in (REP / "CSE437_P5_IEEE_Report.md", REP / "CSE437_P5_IEEE_Report.tex",
+          REP / "public" / "CSE437_P5_IEEE_Report_public.docx", REP / "public" / "CSE437_P5_IEEE_Report_public.pdf"):
+    public.append((f, f"report/{f.name}"))
+for f in sorted((REP / "figures").glob("*.png")):
+    public.append((f, f"report/figures/{f.name}"))
+for f in sorted((REP / "build").glob("*")):
+    if f.is_file() and f.suffix in (".py", ".ps1", ".json"):
+        public.append((f, f"report/build/{f.name}"))
+for f in (REP / "CSE437_P5_IEEE_Report.docx", REP / "CSE437_P5_IEEE_Report.pdf", REP / "figures_private" / "failure_cases.png"):
+    private.append((f, f"report_full/{f.name}"))
+# C3 training record (reconstructed from the checkpoint)
+for f in sorted((WORK / "runs" / "detector").glob("*")):
+    if f.is_file():
+        public.append((f, f"training_record/{f.name}"))
 # trained detector + main gallery index (embeddings only)
 public.append((CV / "sku110k_yolo11s.pt", "artifacts/detector/sku110k_yolo11s.pt"))
 for f in sorted((WORK / "artifacts" / "index" / "fusion").glob("*")):
     public.append((f, f"artifacts/index/fusion/{f.name}"))
 
+public = [(s, a) for s, a in public if "__pycache__" not in s.parts and s.suffix != ".pyc"
+          and not a.startswith("audit/viva/index/")]                       # duplicate of artifacts/index (viva copy)
 assert not any(dataset_derived(src) for src, _ in public)
 build(CV / "final_submission_outputs.zip", public,
       "CSE437 P5 final outputs (no dataset images). Official results: results_v2/. Audit: audit/FINAL_COMPLIANCE_MATRIX.md")
