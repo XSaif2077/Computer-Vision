@@ -1,0 +1,272 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\graphicspath{{figures/}{figures_private/}}
+\begin{document}
+\title{Retail Shelf Planogram Compliance with Open-Set SKU Recognition}
+\author{
+\IEEEauthorblockN{Saif Ahmed Digonto}\IEEEauthorblockA{Department of Computer Science and Engineering\\Daffodil International University} \and \IEEEauthorblockN{Mahadi}\IEEEauthorblockA{Department of Computer Science and Engineering\\Daffodil International University}}
+\maketitle
+\begin{abstract}
+Supermarkets audit shelves against planograms, while catalogues change every week. We present a shelf-audit system that detects every product facing with a class-agnostic YOLO11s detector fine-tuned on SKU-110K (17 epochs, 1.705 GPU-hours), identifies each facing by retrieval against a gallery holding one studio image per product (DINOv2 and CLIP embeddings plus a classical colour check, with k-nearest-neighbour search), rejects products that are not in the gallery with a validation-tuned margin threshold, and aligns detected shelf rows with the planogram by Needleman-Wunsch sequence alignment. New products are added with one indexing command and no retraining. On fixed test splits chosen before any tuning, the detector reaches mAP@0.5 = 0.937 on 599 readable SKU-110K test images and 97.1 \% proposal recall on 50 GP-180 test images; retrieval reaches 80.5 \% top-1 and 97.0 \% top-5 accuracy on 658 ground-truth crops; and the full pipeline detects 82.1 \% of 504 injected planogram violations with 8.2 \% false alarms. Open-set rejection misses its target: 40.3 \% of unknown-product crops are rejected (target 70 \%) at a 4.4 percentage-point loss of known-product accuracy. A full audit takes 0.54 s (p95) on an RTX 3050 Laptop GPU and 3.11 s on a laptop CPU; latency on the reference Colab T4 GPU was not measured.
+\end{abstract}
+\begin{IEEEkeywords}
+planogram compliance, retail product recognition, open-set recognition, image retrieval, DINOv2, CLIP, dense object detection, sequence alignment
+\end{IEEEkeywords}
+
+\section{Introduction}
+Supermarket chains and FMCG distributors pay for shelf space and check that it is used as agreed: a \emph{planogram} fixes which product stands where, and store audits look for misplaced, missing and out-of-stock items. Manual audits are slow and error-prone, so automatic auditing from a single shelf photograph is attractive. Two properties make it hard. First, shelves are dense: dozens of similar packages stand side by side and are often cut by the image border. Second, catalogues change weekly, so a classifier with one output per product would have to be retrained constantly, and products that are not (yet) in the catalogue must be recognised as \emph{unknown} rather than forced into the most similar class.
+
+Given a shelf image and its planogram, our system (i) detects every product facing, (ii) identifies each facing using a gallery that contains \textbf{one studio image per product}, or labels it unknown, and (iii) reports per-slot compliance. It satisfies the seven functional requirements of the course brief (F1-F7) with one trained network only, a class-agnostic detector; recognition is pure retrieval with frozen backbones, and adding a product is one command. We report all six acceptance criteria (A1-A6) on fixed test splits, including the two that we did not meet or could not measure, and we document every deviation of the available data from the brief.
+
+\textbf{Contributions.} (1) A complete, reproducible pipeline (detector, retrieval, open-set decision, row grouping, two-level sequence alignment, seeded violation injection, annotated reports, CLI and Gradio demo). (2) A comparison of a classical local-feature baseline, a CNN and two ViT embeddings on the same test crops, with accuracy, latency per crop and index memory. (3) Controlled ablations of the recognition cues, the open-set rule, the detector inference mode and the compliance components. (4) An honest analysis of the open-set gap, and an independent re-computation of every acceptance number.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{architecture.png}
+\caption{System overview. Blue: requirements F1-F4; orange: gallery index (F6) and violation injection used for evaluation (F5); green: outputs (F7). Only the detector is trained.}
+\end{figure*}
+
+\section{Related Work}
+\textbf{Grocery recognition datasets.} GroZi-120 \cite{ref1} first contrasted \emph{in vitro} studio images with \emph{in situ} shelf images. The Grocery Products dataset \cite{ref2} extended this to 8,350 studio images in 80 classes (3,235 in the Food category, often called GroZi-3.2k) and 680 shelf photographs, and framed recognition as per-exemplar multi-label classification. SKU-110K \cite{ref3} provides 11,743 densely packed shelf images with a single class and showed that standard detectors fail on dense scenes without adaptation.
+
+\textbf{Planogram compliance.} Tonioni and Di Stefano \cite{ref4} treat product recognition on shelves as sub-graph isomorphism between the detections and a graph-encoded planogram and release box and planogram annotations for 70 Grocery Products shelf images (known as GP-180). Their later deep pipeline \cite{ref5} combines a class-agnostic detector with embedding-based retrieval learned from one studio image per product, which is the design we follow; Laitala's reference implementation \cite{ref6} re-implements these ideas and publishes corrected planograms.
+
+\textbf{Local features and embeddings.} SIFT \cite{ref7} with Lowe's ratio test and RANSAC \cite{ref8} verification remains a strong instance-level matcher; ORB \cite{ref9} is a fast binary alternative. CNN features (ResNet \cite{ref10}) and modern ViT features learned without labels (DINOv2 \cite{ref11}) or from image-text pairs (CLIP \cite{ref12}) transfer well to retrieval. For detection we use the YOLO family \cite{ref13}, in its YOLO11 implementation \cite{ref14}.
+
+\textbf{Open-set recognition and alignment.} Scheirer et al. \cite{ref15} formalised open-set recognition, where a classifier must reject inputs from unseen classes; thresholding a similarity or its margin over the runner-up is the simplest practical form. Comparing a detected row with a planogram row is a sequence-alignment problem, solved exactly by Needleman-Wunsch dynamic programming \cite{ref16}.
+
+\section{Datasets, Provenance and Protocol}
+\subsection{Sources and licences}
+All data are public. We recorded the source, version, local file date and licence of each dataset (README, \emph{Dataset provenance}). Grocery Products was obtained from the Google-Drive archive named in the brief (\texttt{Grocery\_products.7z}, 1,745,513,262 bytes, SHA-256 \texttt{45f035f5...29e6}; no version is stated by the source; its README restricts use to academic research). SKU-110K is the official \texttt{SKU110K\_fixed} release (\cite{ref3}; academic, non-commercial use). No licence is stated for the GP-180 annotations or the planogram fixes; we treat them like Grocery Products. Dataset images are never committed to the repository.
+
+\subsection{Grocery Products gallery (3,286 studio images)}
+The archive's official list \texttt{TrainingFiles.txt} names \textbf{3,235} Food studio images; all of them are present. The Food folders contain \textbf{51} further studio images that are not in that list (file dates 2016-2017, after the 2014 list), plus 2,144 uncropped duplicates in \texttt{original(s)} sub-folders, which we exclude. The 51 extra images are not optional: \textbf{27 of the 182 products annotated in GP-180} (104 of 939 instances; 70 of the 658 test crops) exist only among them. Restricting the gallery to 3,235 images would leave those crops without any reference, so the gallery holds 3,286 products, \textbf{one studio image each}. An audit script confirmed that every gallery image comes from \texttt{Training/Food} and none from the shelf photographs in \texttt{Testing/}, and synthetic views are derived only from each product's own studio image.
+
+\subsection{GP-180 annotations (74, 72 valid)}
+The official GP-180 download (\texttt{PlanogramDataset.zip} on a University of Bologna server, linked from \cite{ref4}) refused connections on 2026-11-14 and 2026-11-15, and no copy existed elsewhere. We therefore used the box files (\texttt{bb/*.csv}) and planogram graphs (\texttt{planos/*.json}) \textbf{bundled inside the Grocery Products archive}. These come in four batches (123 files); we use the 74 files of the final batch (2016-05-17), which hold 939 instances of 182 products. The two planograms identified as faulty by Laitala's gist \cite{ref6} (\texttt{s2\_9}, \texttt{s4\_46}) are replaced by the pinned, hash-checked fixed versions. A consistency check excludes \texttt{s2\_26} (planogram with 2 slots for 11 boxes) and \texttt{s2\_29} (no planogram), leaving \textbf{72 valid images}. The paper \cite{ref4} reports 70 images with 872 instances of 181 products but lists no image identifiers, so we cannot confirm which 70 images it used; this is a limitation of the workaround.
+
+\subsection{Fixed splits and evaluation protocol}
+With seed 437 the 72 valid GP-180 images were split into \textbf{20 validation / 50 test} images, as the brief specifies, plus 2 spare images that are never used. 20 \% of the gallery products (657 of 3,286) were drawn as \emph{unknown} for the open-set protocol. For A1 we drew a seeded subset of 600 images from the \textbf{official SKU-110K test split} (2,936 images; the official split has 8,219 train / 588 val / 2,936 test images). All seven lists and their SHA-256 hashes were in the first git commit (2026-11-14), before any tuning, and never changed. Every threshold and hyper-parameter (open-set thresholds and rule, detector inference mode and confidence, compliance matching margin) was chosen on the 20 validation images only; test images were used once, for the reported numbers. For transparency: our development log records that early smoke-test numbers on the test split were seen before the set of candidate open-set rules was extended; no threshold was ever set on test data.
+
+\section{Method}
+\subsection{F1: class-agnostic detector}
+We fine-tuned COCO-pretrained YOLO11s \cite{ref14} on the SKU-110K train split with a single class (\texttt{single\_cls}), 960-pixel inputs, batch 8, seed 437, the AdamW optimiser chosen automatically by the library (lr 0.002) and a 1.7-hour time budget. Training ran for \textbf{17 epochs in 1.705 GPU-hours} in one session, reaching validation mAP@0.5 = 0.937 (mAP@0.5:0.95 = 0.593) on the 588 official validation images (Fig. 2). These values are read from the checkpoint; the original Colab console log was not kept, and the training GPU (a Tesla T4) is documented by the team's records only, because the checkpoint does not store it. GP-180 shelf photos are close-ups in which products are three to four times larger than in SKU-110K, so inference supports single-scale, multi-scale (merged input sizes) and tiled (2x2 overlapping tiles plus the full image) modes; boxes are merged with non-maximum suppression and a containment test. Multi-scale 320+640 px was chosen on validation (Table IV).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{training_curves.png}
+\caption{Detector training curves, re-plotted from the per-epoch history stored in the checkpoint (17 epochs, 1.705 h).}
+\end{figure}
+
+\subsection{F2: retrieval without retraining}
+Every method scores a crop against all gallery products and ranks them (k-nearest neighbours). \textbf{ORB} \cite{ref9} (500 keypoints, Hamming distance) uses Lowe's ratio test (0.75) and RANSAC \cite{ref8} homography verification of the 20 best candidates; a candidate with at least 8 inliers ranks above all unverified ones. \textbf{ResNet-50} \cite{ref10} (ImageNet) uses the pooled 2048-d feature. \textbf{DINOv2} ViT-S/14 \cite{ref11} and \textbf{CLIP} ViT-B/32 \cite{ref12} use the image embedding. All backbones are frozen, and crops are padded to a square. Our main method, \textbf{fusion}, sums the cosine similarities of DINOv2 and CLIP and adds two classical colour cues that separate flavour variants of one brand: an 8x8 CIE-Lab layout (weight 1.0) and a white-balanced hue-saturation histogram (weight 0.5). Each product row is the mean embedding of the studio image and four synthetic views (perspective, colour jitter, glare and blur, the augmentations allowed by the brief).
+
+\subsection{F3: open-set decision}
+A crop is accepted as known when its confidence reaches a threshold. With \emph{a} the score of the best-ranked product and \emph{o} the best score of any other product, the margin rule is
+
+\begin{equation}
+c = a + m\,(a - o)
+\end{equation}
+with m = 1. On validation we compared cue weightings and three rule families (margin, top-1/top-2 ratio, class-wise z-normalisation), using a leave-product-out protocol in which every validation crop is scored once with and once without its own product (235 simulated unknowns instead of 37). The chosen rule uses the two embeddings only; the threshold (1.4149) is the highest that costs at most 3 percentage points (pp) of known top-1 accuracy on validation, a safety margin below the 5 pp allowed by A4. The optional geometric re-ranking of the brief is not integrated; colour verification plays that role for colour variants.
+
+\subsection{F4: rows, alignment and slot status}
+Detections are grouped into rows by left-to-right chaining: a box joins the row whose most recent box has a vertical-centre offset of at most 0.5 times the smaller box height, which follows slanted rows. Rows are ordered top to bottom and boxes left to right. Each planogram row is aligned with each observed row by Needleman-Wunsch (+1 for agreement, -1 mismatch, -2 gap), and a second alignment over rows tolerates missing or extra rows. A detection \emph{agrees} with a slot if the expected product is among its 5 best matches and within 0.20 of the best score (chosen on validation). Slots become \textbf{correct}, \textbf{misplaced}, \textbf{unknown} (rejected by F3) or \textbf{missing}; unaligned detections are reported as \emph{extra}; compliance is the share of correct slots.
+
+\subsection{F5-F7: injection, add-a-SKU and outputs}
+Because GP-180 photos match their planograms, we edit the planogram, never the image: a seeded generator swaps two different neighbours, inserts a product or removes a slot, at most once per row (so the expected answer is unique), until 10-20 \% of the slots are violated. During our audit we found that rounding let 46 of 250 test injections fall outside 10-20 \%; the slot count is now clamped to the range, and validation tuning and test evaluation were re-run (all reported numbers are from that run). Adding a product (\texttt{add-sku}) embeds its one studio image and inserts a gallery row. Each audit writes an annotated image (green correct, red misplaced, magenta missing, blue extra or unknown) and JSON and CSV reports. A CLI and a Gradio demo expose the pipeline.
+
+\section{Results}
+All numbers are on the \textbf{test} splits and were produced by one evaluation command; an independent script with separately written metric code reproduced A2-A5 exactly and A1 to within 0.5 pp. Table I summarises the acceptance criteria.
+
+\begin{table}[!t]
+\centering
+\caption{Acceptance criteria on the test splits}
+\label{tab:acceptance}
+\footnotesize
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.09\columnwidth}>{\raggedright\arraybackslash}p{0.33\columnwidth}>{\raggedright\arraybackslash}p{0.31\columnwidth}>{\raggedright\arraybackslash}p{0.18\columnwidth}}
+\toprule
+\textbf{} & \textbf{Target} & \textbf{Measured} & \textbf{Status} \\
+\midrule
+A1 & SKU-110K test mAP@0.5 $\geq$ 0.80 ($\geq$ 500 images) & 0.937 on 599 readable images & PASS \\
+A2 & GP-180 recall $\geq$ 85 \% at IoU 0.5 & 97.1 \% (639/658) & PASS \\
+A3 & top-1 $\geq$ 65 \%, top-5 $\geq$ 85 \% & 80.5 \% / 97.0 \% & PASS \\
+A4 & $\geq$ 70 \% unknown rejected, drop $\leq$ 5 pp & 40.3 \% rejected, -4.4 pp & MISS \\
+A5 & $\geq$ 80 \% detected, $\leq$ 10 \% false alarms & 82.1 \% / 8.2 \% & PASS \\
+A6 & $\leq$ 5 s/image on T4; CPU; new SKU $\leq$ 30 s & RTX 3050: 0.54 s p95; CPU 3.11 s; SKU 0.13 s & not measured on T4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{A1 and A2: detection}
+The fixed A1 subset lists 600 official test images; one of them (\texttt{test\_274.jpg}) is a truncated JPEG that the Ultralytics validator skips, so \textbf{A1 was scored on 599 images} (88,848 boxes). The validator reports mAP@0.5 = \textbf{0.9368} (mAP@0.5:0.95 0.5836, precision 0.905, recall 0.865) at 960 px. Our independent re-computation with COCO-style greedy matching and ground truth read directly from the official CSV gives 0.9325 (all-point interpolation) and 0.9268 (101-point) on the same 599 images; the small gap comes from the libraries' matching and interpolation rules, and both exceed the 0.80 target. The validator also re-saved 37 test JPEGs with a missing end marker in our local copy; this does not affect the metric. On the 50 GP-180 test images the detector covers 639 of 658 annotated products at IoU 0.5 (97.1 \%, confidence 0.15 from validation; 97.7 \% at confidence 0.001).
+
+\subsection{A3 and F2: recognition methods}
+Table II compares the methods on the same 658 ground-truth test crops with the full 3,286-product gallery. The fusion method meets A3 (80.5 \% top-1, 97.0 \% top-5). The classical ORB baseline is a strong second on top-1 (74.2 \%), better than DINOv2 alone, but it needs about 5.4 s per crop because every crop is matched against every gallery image, while the embedding methods need 11-21 ms on the GPU. The three embedding methods share one index (DINOv2 + CLIP + colour descriptors), so their memory is the same 14.8 MB. A SIFT variant is implemented but was not evaluated, so it has no result.
+
+\begin{table}[!t]
+\centering
+\caption{Recognition methods on 658 GP-180 test crops (latency: one crop vs. the whole gallery, mean / p95 over 100 runs)}
+\label{tab:methods}
+\footnotesize
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.29\columnwidth}>{\raggedright\arraybackslash}p{0.10\columnwidth}>{\raggedright\arraybackslash}p{0.10\columnwidth}>{\raggedright\arraybackslash}p{0.15\columnwidth}>{\raggedright\arraybackslash}p{0.15\columnwidth}>{\raggedright\arraybackslash}p{0.13\columnwidth}}
+\toprule
+\textbf{Method} & \textbf{Top-1 \%} & \textbf{Top-5 \%} & \textbf{GPU ms} & \textbf{CPU ms} & \textbf{Index MB} \\
+\midrule
+ORB + ratio + RANSAC & 74.2 & 86.6 & 5366 / 6535 & 5303 / 6430 & 53.2 \\
+ResNet-50 & 52.4 & 81.0 & 13 / 18 & 51 / 54 & 30.0 \\
+CLIP ViT-B/32 & 63.8 & 84.8 & 11 / 14 & 50 / 55 & 14.8 (s) \\
+DINOv2 ViT-S/14 & 73.2 & 93.8 & 11 / 13 & 54 / 63 & 14.8 (s) \\
+Fusion (main) & 80.5 & 97.0 & 21 / 26 & 105 / 116 & 14.8 (s) \\
+SIFT + ratio + RANSAC (not evaluated) & - & - & - & - & - \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+(s) = shared index of DINOv2, CLIP and colour descriptors. GPU = NVIDIA GeForce RTX 3050 Laptop GPU; CPU = Intel Core i5-11400H. DINOv2 + CLIP without colour (79.2 / 96.5 \%) appears in Table III.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{recognition_methods.png}
+\caption{Top-1 and top-5 accuracy of all methods and ablations on the test crops (dashed: A3 targets).}
+\end{figure}
+
+\subsection{C6: controlled ablations}
+Unlike Table II, which compares different methods, Table III removes or adds \textbf{one component} of the main method at a time, with the same index, the same test crops and an open-set threshold chosen on validation for each variant. Adding CLIP to DINOv2 gives +6.0 pp top-1; the colour cues give a further +1.3 pp top-1 but, with a plain best-score threshold, \emph{lower} unknown rejection (34.3 to 23.9 \%); the margin rule chosen on validation leaves accuracy unchanged and raises rejection to 40.3 \%. Removing the synthetic gallery views \textbf{improves} top-1 by 3.1 pp (it was also better on validation, 88.5 vs 83.4 \%), at the cost of lower top-5 and rejection; the main method was fixed before tuning, and we did not switch it after seeing test results.
+
+\begin{table}[!t]
+\centering
+\caption{Recognition ablations (test crops; rejection and drop under the held-out open-set protocol)}
+\label{tab:ablation}
+\footnotesize
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.37\columnwidth}>{\raggedright\arraybackslash}p{0.13\columnwidth}>{\raggedright\arraybackslash}p{0.13\columnwidth}>{\raggedright\arraybackslash}p{0.15\columnwidth}>{\raggedright\arraybackslash}p{0.15\columnwidth}}
+\toprule
+\textbf{Variant} & \textbf{Top-1} & \textbf{Top-5} & \textbf{Rej. \%} & \textbf{Drop pp} \\
+\midrule
+DINOv2, plain threshold & 73.2 & 93.8 & 22.4 & 5.3 \\
+DINOv2 + colour + margin & 76.1 & 94.7 & 30.6 & 4.0 \\
+DINOv2 + CLIP, plain threshold & 79.2 & 96.5 & 34.3 & 6.3 \\
+DINOv2 + CLIP + colour, plain & 80.5 & 97.0 & 23.9 & 2.1 \\
++ margin rule = Fusion (main) & 80.5 & 97.0 & 40.3 & 4.4 \\
+Fusion without synthetic views & 83.6 & 96.2 & 37.3 & 5.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Detector inference mode is a second controlled ablation (Table IV): on SKU-110K (100 test images, our AP implementation) a single 960-px pass is best, while on GP-180 validation the close-up products need small inputs, and merging 320 and 640 px gives the highest recall. Table VI lists the compliance ablations.
+
+\begin{table}[!t]
+\centering
+\caption{Detector inference modes}
+\label{tab:modes}
+\footnotesize
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.42\columnwidth}>{\raggedright\arraybackslash}p{0.25\columnwidth}>{\raggedright\arraybackslash}p{0.25\columnwidth}}
+\toprule
+\textbf{Mode} & \textbf{SKU-110K AP50} & \textbf{GP-180 val recall \%} \\
+\midrule
+single 320 & 0.720 & 94.5 \\
+single 640 & 0.878 & 92.3 \\
+single 960 & 0.903 & 77.9 \\
+single 1280 & 0.900 & 29.8 \\
+multiscale 320+640 & 0.855 & 95.7 \\
+multiscale 320+640+1280 & 0.883 & 95.7 \\
+tiled 2x2 @960 & 0.879 & 77.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{A4: open-set rejection (target missed)}
+With the 657 held-out products removed (2,629 remain), 134 test crops show unknown products and 524 show known ones. The validation threshold rejects \textbf{40.3 \%} of the unknown crops while known top-1 accuracy falls from 85.5 \% to 81.1 \% (\textbf{-4.4 pp}): the accuracy condition holds, the 70 \% rejection target is \textbf{missed}. The trade-off curve (Fig. 4) shows why the miss is not a tuning artefact: even a threshold chosen on the test set itself would reject only 44.8 \% at a 5 pp drop. The failure analysis explains the cause: 80 of the 134 unknown crops are accepted as a \emph{sibling} variant (same brand and layout, different flavour) whose gallery image is almost as similar as the true product would be. Table V shows that other confidence rules, each chosen on validation, do not close the gap.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{open_set_curves.png}
+\caption{Unknown rejection vs. known top-1 drop on the test split; dots mark the validation-chosen thresholds. No method reaches the A4 region ($\geq$ 70 \% at $\leq$ 5 pp).}
+\end{figure}
+
+\begin{table}[!t]
+\centering
+\caption{Open-set rule ablation for the main method (each rule and threshold chosen on validation)}
+\label{tab:rules}
+\footnotesize
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.46\columnwidth}>{\raggedright\arraybackslash}p{0.15\columnwidth}>{\raggedright\arraybackslash}p{0.16\columnwidth}>{\raggedright\arraybackslash}p{0.16\columnwidth}}
+\toprule
+\textbf{Rule (cues)} & \textbf{Rej. \%} & \textbf{Drop pp} & \textbf{AUC} \\
+\midrule
+margin (all ranking cues) & 26.9 & 4.0 & 0.848 \\
+top-1/top-2 ratio (+hue) & 34.3 & 2.7 & 0.831 \\
+z-norm margin (DINOv2+CLIP) & 39.5 & 8.6 & 0.738 \\
+margin (DINOv2+CLIP), chosen & 40.3 & 4.4 & 0.815 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{A5: compliance with injected violations}
+Each of the 50 test planograms was edited five times with different seeds (504 violations, mean rate 15.2 \%, all between 10 and 20 \%). The full pipeline detects \textbf{82.1 \%} of them with \textbf{8.2 \%} false alarms on 2,969 unchanged slots, meeting A5. Inserted products are found best (93.4 \%), then removals (85.3 \%); swaps are the weak case (60.5 \%) because the planogram-aware matching accepts a swapped look-alike neighbour (Fig. 5). On the unmodified planograms the audit reports 93.6 \% compliance.
+
+\begin{table}[!t]
+\centering
+\caption{Compliance ablations (test, 5 injections per image)}
+\label{tab:compliance}
+\footnotesize
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.50\columnwidth}>{\raggedright\arraybackslash}p{0.21\columnwidth}>{\raggedright\arraybackslash}p{0.21\columnwidth}}
+\toprule
+\textbf{Variant} & \textbf{Detected \%} & \textbf{False alarms \%} \\
+\midrule
+Full pipeline (main) & 82.1 & 8.2 \\
+Ground-truth boxes & 88.9 & 6.2 \\
+Top-1 match rule (no verify) & 87.3 & 24.9 \\
+Naive y-cluster rows & 81.9 & 8.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{compliance_confusion.png}
+\caption{Injected edit vs. reported status (test, full pipeline).}
+\end{figure}
+
+\subsection{A6 and C9: latency}
+Latency was measured with 10 warm-up runs followed by 100 timed full audits (detection, recognition, row grouping and alignment) on 25 test images, with images decoded and models loaded before timing and GPU synchronisation around every run. On an \textbf{NVIDIA GeForce RTX 3050 Laptop GPU} a shelf image takes 0.38 s on average and \textbf{0.54 s at the 95th percentile} (detection 90 ms, recognition 288 ms, alignment 3 ms); on the \textbf{Intel Core i5-11400H CPU} it takes 1.96 s (p95 \textbf{3.11 s}). Indexing a new product takes 0.13 s on the GPU and 0.49 s on the CPU (20 timed additions; a 100-run check gives 0.12 s and 0.47 s), and about 6 s from the command line including model loading. \textbf{The A6 target is defined on a Colab T4 GPU, on which latency was not measured}; the RTX 3050 figures are not T4 figures, so A6 is reported as not measured.
+
+\section{Failure Analysis}
+The evaluation exports failure cases grouped by cause (Fig. 6 shows 12 of the 25 exported images). Each group has one proposed fix: (a) \emph{near-identical variants} (99 test crops) need the package text (OCR) or SIFT/RANSAC re-ranking of the top candidates; (b) a \emph{large appearance gap} between studio and shelf (29) needs more realistic synthetic views (reflections, curved packages, occlusion); (c) \emph{unknown products accepted as a sibling} (80) need geometric verification or sibling-aware calibration before acceptance; (d) \emph{known products rejected} (23) need per-product thresholds learned from synthetic views; (e) detection errors - poor localisation (13), facings cut by the border (5) and one complete miss - need tiled or smaller-scale inference and a rule to ignore border facings.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{failure_cases.png}
+\caption{Genuine failure cases from the GP-180 test split, grouped by cause (shelf crop, prediction, true product). Images are derived from the Grocery Products dataset (academic use only).}
+\end{figure*}
+
+\section{Ethics, Limitations and Conclusion}
+\textbf{Ethics and licences.} The datasets are licensed for academic, non-commercial use; we do not redistribute images, and figures derived from them appear only in this report. Shelf photographs can capture shoppers or staff; a deployed system should blur people and should not be used to monitor workers. Automatic audits that miss violations or raise false alarms can shift blame to store staff, so the per-slot evidence (annotated image, scores) is reported with every decision. AI coding assistants were used extensively; their contributions, the errors they made and the corrections are listed in our AI-usage log.
+
+\textbf{Limitations.} (1) The official GP-180 archive was unavailable; our 74 (72 valid) bundled annotations may differ from the 70 images of \cite{ref4}. (2) The gallery has 3,286 rather than 3,235 images, for the reason given in Section III. (3) Open-set rejection misses A4 by a wide margin. (4) T4 latency was not measured. (5) The validation split has only 20 images, all results come from one seed and no confidence intervals are given. (6) Swaps of look-alike neighbours are often missed. (7) The original Colab training log was not kept; the training record is reconstructed from the checkpoint, and the training GPU rests on the team's records.
+
+\textbf{Conclusion.} A single class-agnostic detector, frozen DINOv2 and CLIP embeddings with a classical colour check, and two-level sequence alignment meet the detection, recognition and compliance targets on fixed test splits, and new products are added in well under a second without retraining. Rejecting unknown look-alike products remains the open problem: margin-based thresholds reach about 40 \% rejection, and closing the gap will require evidence beyond global appearance, such as package text or geometric verification.
+
+\textbf{Reproducibility and author contributions.} Code, configuration, split lists, pinned requirements and the audit trail are in the project repository; \texttt{python -m shelfaudit train}, \texttt{evaluate} and \texttt{demo} are the three entry points. [Authors: state each author's individual contributions here before submission.]
+
+\begin{thebibliography}{99}
+\bibitem{ref1} M. Merler, C. Galleguillos, and S. Belongie, ``Recognizing groceries in situ using in vitro training data,'' in \emph{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2007.
+\bibitem{ref2} M. George and C. Floerkemeier, ``Recognizing products: A per-exemplar multi-label image classification approach,'' in \emph{Proc. European Conf. Computer Vision (ECCV)}, 2014.
+\bibitem{ref3} E. Goldman, R. Herzig, A. Eisenschtat, J. Goldberger, and T. Hassner, ``Precise detection in densely packed scenes,'' in \emph{Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)}, 2019, pp. 5227-5236.
+\bibitem{ref4} A. Tonioni and L. Di Stefano, ``Product recognition in store shelves as a sub-graph isomorphism problem,'' in \emph{Proc. Int. Conf. Image Analysis and Processing (ICIAP)}, 2017. arXiv:1707.08378.
+\bibitem{ref5} A. Tonioni, E. Serra, and L. Di Stefano, ``A deep learning pipeline for product recognition on store shelves,'' in \emph{Proc. IEEE Int. Conf. Image Processing, Applications and Systems (IPAS)}, 2018. arXiv:1810.01733.
+\bibitem{ref6} J. Laitala, ``cvpce,'' GitHub repository, and ``Fixed planogram files for Tonioni's planogram dataset,'' GitHub gist, 2021. \url{https://github.com/laitalaj/cvpce}
+\bibitem{ref7} D. G. Lowe, ``Distinctive image features from scale-invariant keypoints,'' \emph{Int. J. Computer Vision}, vol. 60, no. 2, pp. 91-110, 2004.
+\bibitem{ref8} M. A. Fischler and R. C. Bolles, ``Random sample consensus: A paradigm for model fitting with applications to image analysis and automated cartography,'' \emph{Commun. ACM}, vol. 24, no. 6, pp. 381-395, 1981.
+\bibitem{ref9} E. Rublee, V. Rabaud, K. Konolige, and G. Bradski, ``ORB: An efficient alternative to SIFT or SURF,'' in \emph{Proc. IEEE Int. Conf. Computer Vision (ICCV)}, 2011, pp. 2564-2571.
+\bibitem{ref10} K. He, X. Zhang, S. Ren, and J. Sun, ``Deep residual learning for image recognition,'' in \emph{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2016, pp. 770-778.
+\bibitem{ref11} M. Oquab et al., ``DINOv2: Learning robust visual features without supervision,'' \emph{Trans. Machine Learning Research}, 2024. arXiv:2304.07193.
+\bibitem{ref12} A. Radford et al., ``Learning transferable visual models from natural language supervision,'' in \emph{Proc. Int. Conf. Machine Learning (ICML)}, 2021, pp. 8748-8763.
+\bibitem{ref13} J. Redmon, S. Divvala, R. Girshick, and A. Farhadi, ``You only look once: Unified, real-time object detection,'' in \emph{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2016, pp. 779-788.
+\bibitem{ref14} G. Jocher and J. Qiu, ``Ultralytics YOLO11,'' software, version 11.0.0, 2024. \url{https://github.com/ultralytics/ultralytics}
+\bibitem{ref15} W. J. Scheirer, A. de Rezende Rocha, A. Sapkota, and T. E. Boult, ``Toward open set recognition,'' \emph{IEEE Trans. Pattern Analysis and Machine Intelligence}, vol. 35, no. 7, pp. 1757-1772, 2013.
+\bibitem{ref16} S. B. Needleman and C. D. Wunsch, ``A general method applicable to the search for similarities in the amino acid sequence of two proteins,'' \emph{J. Molecular Biology}, vol. 48, no. 3, pp. 443-453, 1970.
+\end{thebibliography}
+\end{document}

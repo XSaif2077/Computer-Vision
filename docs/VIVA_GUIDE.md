@@ -217,18 +217,25 @@ blue boxes for extras, and writes JSON and CSV.
 
 ## 13. Live change at the viva (15 minutes)
 
-```bash
-python -m shelfaudit demo                      # or use the commands below
-python -m shelfaudit remove-sku Food/Tea/44 Food/Tea/46
-python -m shelfaudit audit s2_10               # those products now show as UNKNOWN (or as a look-alike)
-python -m shelfaudit add-sku Food/Tea/44
-python -m shelfaudit add-sku Food/Tea/46       # one image each, a few seconds, no retraining
-# hand-edit a planogram: copy data/prepared/s2_10.json "planogram" part to my.json, change a SKU, then
-python -m shelfaudit audit s2_10 --planogram my.json --out outputs
+Use a **held-out test image** (C11) - `s2_11` is in `splits/gp180_test.txt` and shows Food/Tea/44 and
+Food/Tea/45, neither of which is in the open-set "unknown" list. `remove-sku` / `add-sku` and the demo's
+*Gallery* tab **save** the gallery index, so rehearse on a copy and leave the evaluated index untouched:
+
+```powershell
+Copy-Item E:\CV\work\artifacts\index\fusion E:\CV\work\viva_index\fusion -Recurse   # once (PowerShell)
+$v = "--set", "paths.index_dir=E:/CV/work/viva_index"
+python -m shelfaudit @v remove-sku Food/Tea/44 Food/Tea/45
+python -m shelfaudit @v audit s2_11 --out outputs/viva_removed   # these slots now show UNKNOWN or MISPLACED
+python -m shelfaudit @v add-sku Food/Tea/44
+python -m shelfaudit @v add-sku Food/Tea/45                      # one studio image each, seconds, no retraining
+# hand-edit the planogram: save the "planogram" part of data/prepared/s2_11.json as my.json, change a SKU, then
+python -m shelfaudit @v audit s2_11 --planogram my.json --out outputs/viva_edited
+python -m shelfaudit @v demo                                     # same steps in the browser
 ```
 
-In the demo: *Gallery* tab -> remove / add; *Audit* tab -> choose the image, edit the JSON,
-*Run audit*, download the files.
+In the demo: *Gallery* tab -> remove / add; *Audit* tab -> choose `s2_11 (test)`, edit the JSON,
+*Run audit*, download the annotated image, JSON and CSV. (Rehearsed on 2026-11-15, see
+`E:\CV\work\audit\METHODOLOGY_AUDIT.md`.)
 
 ## 14. Honest limitations to mention before being asked
 

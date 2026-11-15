@@ -278,7 +278,8 @@ def inspect_checkpoint(cfg: dict, path=None) -> dict:
         "fitness": metrics.get("fitness"), "saved": ckpt.get("date"), "ultralytics_version": ckpt.get("version"),
     }
     checks = {
-        "single class 'object'": names == {0: "object"},
+        # Ultralytics renames the only class to 'item' when trained with single_cls=True
+        "single class 'object'": names == {0: "object"} or (names == {0: "item"} and bool(args.get("single_cls"))),
         "trained on SKU-110K": "sku110k" in info["train_data"].lower(),
         "has validation metrics": info["validation_map50"] is not None,
         "not the COCO-pretrained file": len(names) != 80,

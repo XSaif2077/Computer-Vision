@@ -151,11 +151,12 @@ class LocalIndex:
         with open(directory / "meta.json", "r", encoding="utf-8") as f:
             meta = json.load(f)
         index = cls(meta["method_config"])
-        arrays = np.load(directory / "local.npz")
-        offsets = arrays["offsets"]
+        # read every array ONCE: NpzFile re-reads the whole array from disk on each key access
+        with np.load(directory / "local.npz") as arrays:
+            offsets, points, descriptors = arrays["offsets"], arrays["points"], arrays["descriptors"]
         index.skus = list(meta["skus"])
-        index.points = [arrays["points"][offsets[i]:offsets[i + 1]] for i in range(len(index.skus))]
-        index.descriptors = [arrays["descriptors"][offsets[i]:offsets[i + 1]] for i in range(len(index.skus))]
+        index.points = [points[offsets[i]:offsets[i + 1]] for i in range(len(index.skus))]
+        index.descriptors = [descriptors[offsets[i]:offsets[i + 1]] for i in range(len(index.skus))]
         return index
 
     def memory_bytes(self) -> int:

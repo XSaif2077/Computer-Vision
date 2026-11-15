@@ -393,12 +393,19 @@ def write_summary(cfg: dict) -> dict:
                   f"VALIDATION mAP@0.5 {checkpoint['validation_map50']:.3f} after {checkpoint['epochs_trained']} "
                   "epochs. A1 above is measured on the fixed TEST subset."]
     if rec:
+        def crop_ms(method, device):                      # F2: latency per crop (mean / p95 over the timed runs)
+            c = ((lat or {}).get(f"crop_{device}") or {}).get(method)
+            return f"{c['mean_ms']:.0f} / {c['p95_ms']:.0f} ({c['runs']})" if c else "-"
+
+        gpu_label = ((lat or {}).get("hardware") or {}).get("gpu") or "GPU"
         lines += ["", "## Recognition methods (ground-truth test crops)", "",
-                  "| Method | Top-1 % | Top-5 % | Unknown rejected % | Known top-1 drop (pp) | AUC | Index MB |",
-                  "|---|---|---|---|---|---|---|"]
+                  f"Latency per crop: mean / p95 ms (timed runs), one crop against the whole gallery; GPU = {gpu_label}.", "",
+                  "| Method | Top-1 % | Top-5 % | Unknown rejected % | Known top-1 drop (pp) | AUC | Index MB | "
+                  "Crop ms GPU | Crop ms CPU |",
+                  "|---|---|---|---|---|---|---|---|---|"]
         lines += [f"| {m} | {r['top1_pct']:.1f} | {r['top5_pct']:.1f} | {r['open_set']['unknown_rejected_pct']:.1f} | "
                   f"{r['open_set']['known_top1_drop_pp']:.1f} | {r['open_set']['auc'] if r['open_set']['auc'] is not None else '-'} | "
-                  f"{r['index_memory_mb']:.1f} |" for m, r in rec.items()]
+                  f"{r['index_memory_mb']:.1f} | {crop_ms(m, 'gpu')} | {crop_ms(m, 'cpu')} |" for m, r in rec.items()]
         ablation = (rec.get(main) or {}).get("open_set_rule_ablation")
         if ablation:
             lines += ["", "## Open-set rule ablation (each rule and threshold chosen on validation)", "",

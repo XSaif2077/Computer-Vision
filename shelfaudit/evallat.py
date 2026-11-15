@@ -94,7 +94,7 @@ def crop_latency(cfg: dict, methods: list[str], split: str = "gp180_test") -> di
     results = {}
     for method in methods:
         recognizer = ready_recognizer(cfg, method)
-        n_runs = runs if not recognizer.is_local else max(20, runs // 5)     # the classical baseline is very slow
+        n_runs = runs                       # C9: >= 100 timed runs for every method, the slow ORB baseline included
         times = []
         for i in range(warmup + n_runs):
             crop = crops[i % len(crops)]

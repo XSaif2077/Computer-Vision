@@ -3,6 +3,19 @@
 _Last update: 2026-11-15 (Dhaka), local Windows plan_
 
 ## State
+_2026-11-15 night: TEACHER-SPEC AUDIT done (`E:\CV\work\audit\FINAL_COMPLIANCE_MATRIX.md`)._ Fixes: F5 rate now
+always 10-20 %, A1 records 599 scored images (truncated test_274.jpg), ORB latency 100 runs, crop latency in
+summary, README dataset provenance, viva guide on test image s2_11. Re-tuned + re-evaluated into
+`E:\CV\work\results_v2` (v1 kept): A5 82.1 % / 8.2 %, all other numbers unchanged. NOT committed (no git on PC).
+Still open: IEEE report (C12), AI log section 5 (C13), A4 MISS, A6 on T4, git commit + remote.
+
+_2026-11-15 evening: LOCAL RUN COMPLETE on the Windows PC (RTX 3050 Laptop, Python 3.12.10, torch 2.14.1+cu126)._
+Test results: A1 0.937 PASS, A2 97.1 % PASS, A3 80.5/97.0 % PASS, A4 40.3 % MISS, A5 82.5 %/8.2 % PASS,
+A6 not measured on T4 (RTX 3050 p95 0.56 s, CPU p95 3.21 s). Details: `E:\CV\work\LOCAL_RUN_REPORT.md`,
+`E:\CV\work\results\summary.md`; package `E:\CV\local_outputs.zip`. Two code fixes (backups in
+`E:\CV\_backup\code_fixes_20261115_184015`): `check-weights` accepts the class name 'item' that Ultralytics uses
+for single_cls training; `LocalIndex.load` reads the npz arrays once (it ran out of memory with the full gallery).
+
 _2026-11-15 (Dhaka): moved to the Windows PC._ Colab cells 1-6 finished: the detector is TRAINED
 (YOLO11s, 17 epochs, 1.706 h, VALIDATION mAP@0.5 0.937, `MyDrive/cse437_p5/sku110k_yolo11s.pt` on
 Drive account 1). Colab then lost the GPU; the rest runs locally - see `docs/LOCAL_WINDOWS.md`.

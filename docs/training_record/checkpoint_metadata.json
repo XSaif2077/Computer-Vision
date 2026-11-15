@@ -1,0 +1,41 @@
+{
+ "file": "E:\\CV\\sku110k_yolo11s.pt",
+ "sha256": "082de873d0f27d4594b256d62d7ea5d22fbeb740a586b067c9a1230cb2e6583d",
+ "size_bytes": 19188698,
+ "date": "2026-11-14T22:05:20.589657+00:00",
+ "version": "8.4.212",
+ "license": "AGPL-3.0 (https://ultralytics.com/license)",
+ "docs": "https://docs.ultralytics.com",
+ "git": {
+  "root": "None",
+  "branch": null,
+  "commit": null,
+  "message": null,
+  "origin": null
+ },
+ "epoch_field": -1,
+ "best_fitness": null,
+ "updates": null,
+ "train_metrics": {
+  "metrics/precision(B)": 0.90818,
+  "metrics/recall(B)": 0.87646,
+  "metrics/mAP50(B)": 0.93739,
+  "metrics/mAP50-95(B)": 0.59283,
+  "val/box_loss": 1.27305,
+  "val/cls_loss": 0.55201,
+  "val/dfl_loss": 1.02337,
+  "fitness": 0.59283
+ },
+ "optimizer_state_present": false,
+ "ema_present": false,
+ "model_present": true,
+ "names": {
+  "0": "item"
+ },
+ "nc": 1,
+ "yaml_scale": "s",
+ "yaml_file": "yolo11s.yaml",
+ "n_parameters": 9428179,
+ "dtype": "torch.float16",
+ "stopper": "None"
+}

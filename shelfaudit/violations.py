@@ -21,6 +21,7 @@ randomness comes from one seed.
 """
 from __future__ import annotations
 
+import math
 import random
 
 from .planogram import CORRECT
@@ -47,6 +48,11 @@ def inject_violations(planogram: dict, seed, rate_range=(0.10, 0.20), kinds=("sw
     total = sum(len(row) for row in rows)
     rate = rng.uniform(float(rate_range[0]), float(rate_range[1]))
     budget = max(1, round(rate * total))            # number of slots to violate
+    # keep the ACTUAL rate inside rate_range whenever a whole number of slots allows it (F5: 10-20 %);
+    # plain rounding gave e.g. 1/14 = 7 % or 2/9 = 22 %.  Planograms with < 5 slots cannot reach the range.
+    low, high = math.ceil(float(rate_range[0]) * total - 1e-9), math.floor(float(rate_range[1]) * total + 1e-9)
+    if 1 <= low <= high:
+        budget = min(max(budget, low), high)
 
     swaps, removes, inserts = {}, set(), {}         # the chosen edits, keyed by (row, original position)
     planogram_skus = sorted({sku for row in rows for sku in row})

@@ -12,3 +12,14 @@ venv/
 # demo / audit outputs
 outputs/
 *.log
+runs/
+# private: anything that shows dataset images (C14) - the full report embeds failure crops
+docs/report/figures_private/
+docs/report/CSE437_P5_IEEE_Report.docx
+docs/report/CSE437_P5_IEEE_Report.pdf
+# large binaries: trained weights, dataset archives, packaged outputs
+*.pt
+*.7z
+*.tar
+*.tar.gz
+*.zip

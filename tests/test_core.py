@@ -2,6 +2,7 @@
 
 Run with:  python -m pytest -q
 """
+import math
 import random
 
 import numpy as np
@@ -119,7 +120,19 @@ def test_injection_is_seeded_and_consistent():
     for slot in truth_1["slots"]:                              # unchanged slots really are unchanged
         if slot["kind"] == "unchanged":
             assert edited_1["rows"][slot["row"]][slot["position"]] == plan["rows"][slot["row"]][slot["origin"]]
-    assert 1 <= truth_1["violations"] <= 3                     # 10-20 % of 14 slots, one edit per row
+    assert truth_1["violations"] == 2                          # 10-20 % of 14 slots = 1.4-2.8 -> exactly 2
+
+
+def test_injection_rate_stays_in_range():
+    """F5: the actual violated fraction is 10-20 % whenever a whole number of slots allows it."""
+    rng = random.Random(1)
+    skus = [f"P{i}" for i in range(12)]
+    for trial in range(2000):
+        plan = {"rows": [[rng.choice(skus) for _ in range(rng.randint(3, 9))] for _ in range(rng.randint(2, 6))]}
+        total = sum(len(r) for r in plan["rows"])
+        _, truth = violations.inject_violations(plan, seed=f"r{trial}", catalogue=skus + ["Q1", "Q2"])
+        if math.ceil(0.10 * total - 1e-9) <= math.floor(0.20 * total + 1e-9):
+            assert 0.10 - 1e-9 <= truth["violations"] / total <= 0.20 + 1e-9, (plan, truth)
 
 
 def test_perfect_observer_detects_every_injected_violation():

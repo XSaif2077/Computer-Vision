@@ -1,0 +1,92 @@
+# Written by `python -m shelfaudit tune`. Every value below was selected on the
+# VALIDATION split only (requirement C4). Do not edit by hand.
+# Last update: compliance settings
+compliance:
+  verify_margin: 0.2
+  verify_top_k: 5
+detector:
+  infer:
+    conf: 0.15
+    mode: multiscale
+    scales:
+    - 320
+    - 640
+recognition:
+  methods:
+    fusion:
+      open_set:
+        anchor: ranking
+        margin_weight: 1.0
+        rule: margin
+        weights:
+          clip_vitb32: 1.0
+          dinov2_vits14: 1.0
+          hue: 0.0
+          layout: 0.0
+  open_set:
+    thresholds:
+      clip: 0.7096
+      dinov2: 0.682
+      dinov2_clip: 1.4601
+      dinov2_colour: 0.3014
+      fusion: 1.4149
+      fusion_no_margin: 0.9118
+      fusion_noaug: 1.0399
+      orb: 1014.0
+      resnet50: 0.6499
+    variants:
+      best_margin:
+        anchor: ranking
+        margin_weight: 1.0
+        name: dinov2_vits141+clip_vitb321|margin|m1
+        rule: margin
+        threshold: 1.4149
+        weights:
+          clip_vitb32: 1.0
+          dinov2_vits14: 1.0
+          hue: 0.0
+          layout: 0.0
+      best_ratio:
+        anchor: ranking
+        margin_weight: 0.0
+        name: dinov2_vits141+clip_vitb321+hue0.5|ratio
+        rule: ratio
+        threshold: -0.0204
+        weights:
+          clip_vitb32: 1.0
+          dinov2_vits14: 1.0
+          hue: 0.5
+          layout: 0.0
+      best_znorm:
+        anchor: ranking
+        margin_weight: 1.0
+        name: dinov2_vits141+clip_vitb321|znorm|m1
+        rule: znorm
+        threshold: 2.489
+        weights:
+          clip_vitb32: 1.0
+          dinov2_vits14: 1.0
+          hue: 0.0
+          layout: 0.0
+      chosen:
+        anchor: ranking
+        margin_weight: 1.0
+        name: dinov2_vits141+clip_vitb321|margin|m1
+        rule: margin
+        threshold: 1.4149
+        weights:
+          clip_vitb32: 1.0
+          dinov2_vits14: 1.0
+          hue: 0.0
+          layout: 0.0
+      default:
+        anchor: ranking
+        margin_weight: 1.0
+        name: ranking|margin|m1
+        rule: margin
+        threshold: 1.0572
+        weights:
+          clip_vitb32: 1.0
+          dinov2_vits14: 1.0
+          hue: 0.5
+          layout: 1.0

@@ -1,7 +1,8 @@
 # AI-usage log (requirement C13)
 
 Coding agents and LLMs are permitted by the brief (C1). This log records honestly what was delegated,
-what failed, and what the team verified or changed. **Team: fill in the last section before submission.**
+what failed, and what the team verified or changed. **Section 5 is an AI-written draft: Saif and Mahadi must
+review it and tick only the items they personally did before submission.**
 
 ## 1. Tools used
 
@@ -10,6 +11,7 @@ what failed, and what the team verified or changed. **Team: fill in the last sec
 | ChatGPT (one prompt) | A first roadmap of the project | Not used for code. Its roadmap was read by the coding agent only. |
 | Gemini (one prompt) | A second roadmap | Not used for code. |
 | Claude (Anthropic, agentic session with access to the project folder) | Reading the brief, inspecting the dataset, writing all code in this repository, running the CPU experiments, drafting the documentation and report | Yes - see below |
+| Claude Code (Anthropic, Claude desktop app, with shell access to the team's Windows PC; 2026-11-15) | Local setup (Python 3.12, venv, CUDA torch), running tests / checkpoint check / data checks / SKU-110K test subset / validation tuning / test evaluation / demo, fixing the bugs found, the teacher-spec audit (`E:\CV\work\audit`), the reconstructed training record, the draft IEEE report, the local git commit | Yes - see sections 3 and 5 |
 
 ## 2. What was delegated to the coding agent
 
@@ -41,19 +43,77 @@ what failed, and what the team verified or changed. **Team: fill in the last sec
 | 14 | In the smoke test (21 validation crops) the rule chosen on validation over-fitted (24 pp drop on test). | Smoke test. | Real validation has 235 known + 235 simulated unknown crops and the budget is 3 pp (2 pp safety margin); the test report shows default and chosen rule side by side. |
 | 15 | Moving from Colab to the Windows PC after training: the trained weights could be confused with the pretrained file, an accidental `train` could start a new training run, tuning or results made with other weights (second Drive account) could be mixed in, and a local GPU timing could be read as a T4 number. | Review of the recovery plan (2026-11-15). | `check-weights` (class list, training data, validation metrics, SHA-256); `train` refuses without a record unless `--force`; `adopt` re-uses indexes/caches and accepts tuning only after re-measuring its validation recall with the local weights; `evaluate` needs current tuning and refuses to mix results (`run_identity.json`); A6 is labelled "not measured on T4" on other hardware; SKU-110K `--test-only` keeps just the 600 test images. |
 
+| 16 | Local run (2026-11-15): `check-weights` rejected the real checkpoint because Ultralytics names the single class `item` (not `object`) when `single_cls=True`. | Step failed on the PC. | Accept `{0: 'item'}` only when the checkpoint records `single_cls=True`; the other checks are unchanged. |
+| 17 | Local run: `LocalIndex.load` re-read the whole `.npz` array once per product (3,286 copies) → out of memory in the ORB workers. | `ArrayMemoryError` during `tune`. | Read each array once. Same data, same scores. |
+| 18 | Audit (2026-11-15): 46 of 250 injected test planograms violated outside 10-20 % (rounding of the slot count). | Independent check script (`E:\CV\work\audit`). | Slot count clamped to ⌈0.10·T⌉…⌊0.20·T⌋; new unit test; tuning + test evaluation re-run into `results_v2` (v1 kept). |
+| 19 | Audit: the Ultralytics validator skipped the truncated `test_274.jpg`, so A1 used 599 images while `detector.json` said 600; it also re-saved 37 SKU-110K test JPEGs in place. | Independent A1 re-computation. | `detector.json` now records the images actually scored and the ignored files. |
+| 20 | Audit: ORB per-crop latency used 20 runs (C9 asks for ≥ 100); per-crop latency was missing from the summary table (F2); the README had no dataset URLs/dates (C2); the viva guide used a validation image. | Requirement-by-requirement audit. | 100 runs for every method; latency columns added; README provenance table; viva guide uses test image `s2_11` on a copy of the index. |
+
 ## 4. What the agent could NOT do
 
-* It has no GPU. Detector training ran on Colab (T4); tuning and test evaluation were run by the team
-  on their own PC (`docs/LOCAL_WINDOWS.md`). The Windows PowerShell scripts could not be executed in the
-  agent's Linux sandbox; the Python commands they call were tested there.
-* It cannot judge the result of the live demo on the viva machine.
+* The first (sandbox) agent had no GPU: detector training ran on Colab (T4, per the team's record). On
+  2026-11-15 a second agent (Claude Code) ran tuning, test evaluation and the demo **on the team's Windows PC**
+  (RTX 3050 Laptop GPU) through the project's scripts (`docs/LOCAL_WINDOWS.md`).
+* No agent ran anything on a Colab **T4** after training, so no T4 inference latency exists (A6).
+* An agent cannot vouch for what the students understand, nor judge the live demo on the viva day.
 
-## 5. What the team verified or changed (TO BE COMPLETED BY THE TEAM)
+## 5. What was done, checked and verified (DRAFT written by the AI assistant on 2026-11-15 — the team must review)
 
-- [ ] Ran `python -m pytest -q` locally: ___ tests passed on ___ (date).
-- [ ] Ran the Colab notebook end to end on a T4; `results/summary.md` matches the numbers in the report.
-- [ ] Checked `splits/SHA256SUMS.txt` with `python -m shelfaudit splits`.
-- [ ] Read every module with `docs/VIVA_GUIDE.md` and can explain it. Notes on what we changed:
-  - ...
-- [ ] Looked at the failure-case images and agree with the grouping in the report (or changed it):
-  - ...
+This section separates four things: (5.1) work done by AI tools, (5.2) tests and checks run by AI tools,
+(5.3) what the available records show the students did themselves, and (5.4) what Saif and Mahadi still have
+to review or confirm. Nothing in 5.3 is claimed without a record; everything else is in 5.4.
+
+### 5.1 Work performed by AI tools
+
+| Date | Work | Tool | Evidence |
+|---|---|---|---|
+| 2026-11-14 | All code in `shelfaudit/`, tests, Colab notebook, configs, split lists + SHA-256 (first commit), docs | Claude (sandbox agent) | git history (9 commits), sections 2-3 |
+| 2026-11-14/15 | Detector training on Colab (YOLO11s, 17 epochs, 1.705 h). The notebook and code were AI-written; the notebook was run in the team's Colab session. | Claude (code) + team (ran Colab) | checkpoint `E:\CV\sku110k_yolo11s.pt`; `E:\CV\work\runs\detector\TRAINING_RECORD_RECONSTRUCTED.md` |
+| 2026-11-15 | Migration to the Windows PC: installed Python 3.12.10 next to 3.14, ran `setup.ps1` (torch 2.14.1+cu126), checked CUDA on the RTX 3050 | Claude Code | `E:\CV\work\logs\setup.log`, `gpu_check.log` |
+| 2026-11-15 | **Fix: single-class checkpoint name.** `check-weights` expected class name `object`; Ultralytics stores `item` when `single_cls=True`. `{0: 'item'}` is now accepted only together with `single_cls=True`. | Claude Code | section 3 #16; backup `E:\CV\_backup\code_fixes_20261115_184015` |
+| 2026-11-15 | **Fix: LocalIndex memory.** `LocalIndex.load` re-read the full `.npz` array for each of 3,286 products → out of memory; now each array is read once (same data, same scores). | Claude Code | section 3 #17 |
+| 2026-11-15 | Streamed the 600-image SKU-110K test subset, validation tuning, test evaluation (v1), packaging | Claude Code | `E:\CV\work\logs\*.log`, `E:\CV\work\results` |
+| 2026-11-15 | Teacher-spec audit: dataset provenance, git history read without git, code review, independent metric re-computation | Claude Code (+ a web-reading sub-agent for the dataset pages) | `E:\CV\work\audit\*.md` |
+| 2026-11-15 | **Fix: F5 rate rounding.** 46/250 injected test planograms were outside 10-20 %; the slot count is now clamped to the range. Validation tuning and test evaluation were re-run into `results_v2` (v1 kept). | Claude Code | section 3 #18; `audit\CORRECTIONS_LOG.md` |
+| 2026-11-15 | **A1 image count corrected.** The validator skipped the truncated `test_274.jpg`: A1 is on 599 images, not 600. ORB latency now 100 runs; per-crop latency in the summary; README dataset provenance; viva guide on a test image. | Claude Code | section 3 #19-20 |
+| 2026-11-15 | Reconstructed C3 training record from the checkpoint (labelled as reconstruction) | Claude Code | `E:\CV\work\runs\detector\` |
+| 2026-11-15 | Draft IEEE report (`E:\CV\work\report\`), this draft section, local git commit (not pushed) | Claude Code | report files, `git log` |
+
+### 5.2 Tests and checks performed by AI tools (not by the students)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Unit tests `python -m pytest -q` | 21 passed (v1), **22 passed** after the F5 fix (new rate test) | `E:\CV\work\logs\run_local_v2.out` |
+| Checkpoint check `check-weights` | 4/4 checks OK; SHA-256 `082de873…` unchanged before/after all runs | `results_v2\detector_checkpoint.json`, `E:\CV\_backup\sku110k_yolo11s.sha256.txt` |
+| Split hashes `python -m shelfaudit splits` | all 7 lists match; also byte-identical to the first git commit (2026-11-14 15:32) | `audit\evidence_git_history.json` |
+| Independent re-computation of A1-A5 with separately written metric code | A1 0.9325 (own AP, 599 images) vs Ultralytics 0.9368; A2, A3, A4, A5 identical | `audit\reproduction\*.json`, `audit\METRIC_REPRODUCTION.md` |
+| Violation-injection answers re-derived (250 test injections) | 0 problems; 250/250 within 10-20 % after the fix | `audit\reproduction\F5_injection.json` |
+| Viva rehearsal (remove 2 SKUs, re-add, hand-edit planogram, audit) on test image s2_11, on a copy of the index | worked, 53 s in total | `E:\CV\work\audit\viva\viva_log.txt` |
+| Gradio demo opened and used in the browser (v1 and after the fixes) | audit, inject and downloads work | `audit\METRIC_REPRODUCTION.md` |
+| Failure images opened and looked at (3 of 25) | genuine crops; grouping plausible | `audit\METHODOLOGY_AUDIT.md` |
+
+### 5.3 What the available records show the students did
+
+* Provided the course brief, the Grocery Products archive (`E:\CV\Grocery_products.7z`, on the PC since
+  2026-11-13) and the trained checkpoint downloaded from Drive (on the PC since 2026-11-15 16:31).
+* Ran the Colab training session (the AI tools had no Colab access).
+* Asked for, and approved, the local run, the audit and this documentation in chat with the AI assistant.
+
+No file records a student running the tests, reading the code or checking a number. Those items are in 5.4.
+
+### 5.4 Saif and Mahadi must review or confirm (tick only what you actually did)
+
+- [ ] **Saif / Mahadi**: ran `python -m pytest -q` yourselves: ___ tests passed on ___ (date).
+- [ ] **Saif / Mahadi**: ran `python -m shelfaudit splits` and saw "all split lists match".
+- [ ] **Saif**: confirm the Colab training GPU was a Tesla T4, and if possible add the original Drive files
+      (`results/detector_training.json`, `runs/detector/results.csv`, `args.yaml`, plots) to
+      `E:\CV\work\runs\detector\original_colab\`.
+- [ ] **Both**: read every module with `docs/VIVA_GUIDE.md` and can explain it, especially the four fixes above.
+      Notes on what you changed yourselves: ...
+- [ ] **Both**: looked at all 25 failure images (`results_v2\failures\`) and agree with the grouping (or changed it).
+- [ ] **Both**: checked every number in the report against `E:\CV\work\results_v2\summary.md`.
+- [ ] **Both**: checked the dataset explanations (3,286 gallery images; GP-180 74 → 72 → 20/50/2; A1 on 599 images)
+      in `E:\CV\work\audit\DATASET_PROVENANCE_AUDIT.md`.
+- [ ] **Both**: rehearsed the live viva change yourselves (`docs/VIVA_GUIDE.md` §13) on a copy of the index.
+- [ ] **Both**: reviewed the local git commit made by the AI assistant (`git show --stat HEAD`) before pushing it anywhere.
+- [ ] **Both**: state your own contributions (who did what, roughly how many hours) for C1 in the report.

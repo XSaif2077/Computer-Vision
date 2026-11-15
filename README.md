@@ -73,7 +73,25 @@ A planogram is a small JSON file - shelf rows from top to bottom, slots from lef
 | Grocery Products (George & Floerkemeier, ECCV 2014) incl. the GP-180 boxes and planograms (Tonioni & Di Stefano, 2017) | gallery (3,286 Food reference images), 74 annotated shelf images | `data/Grocery_products/` with `Training/ Testing/ bb/ planos/` |
 | SKU-110K (Goldman et al., CVPR 2019) | detector training / A1 | `data/SKU-110K/` - created by `python -m shelfaudit prepare-sku110k` |
 
-Download Grocery Products from the link in the course brief and extract it. If the data lives
+### Dataset provenance (C2) - sources, versions, dates, counts
+
+Only what could be verified is written here; "not stated" means the source gives no version.
+Dates are the dates the files were saved on the project PC (Bangladesh time, UTC+6).
+
+| | Grocery Products (GroZi-3.2k) | GP-180 boxes + planograms | SKU-110K |
+|---|---|---|---|
+| Source used | Google Drive file from the brief: https://drive.google.com/file/d/1vvB1hvKhr4pE8zUpPImlogA6kof-kLVN/view (listed at https://github.com/tobiagru/ObjectDetectionGroceryProducts) | the `bb/` and `planos/` folders **inside** the Grocery Products archive; official page https://alessiotonioni.github.io/publication/planogram links `PlanogramDataset.zip` on `vision.deis.unibo.it`, which refused connections (2026-11-14 and 2026-11-15) | http://trax-geometry.s3.amazonaws.com/cvpr_challenge/SKU110K_fixed.tar.gz (from https://github.com/eg4000/SKU110K_CVPR19) |
+| Version | not stated by the source; archive `Grocery_products.7z`, 1,745,513,262 bytes, SHA-256 `45f035f5e9c2e6ed352c1f08a5ec47abde4b85936edd8b8780fc1a1d893529e6`; its README is dated 2014-09-25, `bb/` and `planos/` 2016-05 | "2017 version" per the cvpce README; local copy = the 74 annotation files of the final batch (file date 2016-05-17) | `SKU110K_fixed` (the corrected release) |
+| Planogram fixes | - | gist https://gist.github.com/laitalaj/09778eab24c0d16b8447d6ca3360c7b2, revision `17da23ec`, files `s2_9.json`, `s4_46.json`, SHA-256 pinned in `configs/default.yaml`; downloaded 2026-11-15 18:40 | - |
+| Saved on the PC | archive written 2026-11-13 00:43 | (part of the archive) | streamed 2026-11-15 18:40-19:47 (test subset only); for training it was downloaded inside the Colab session of 2026-11-14 (exact time not recorded) |
+| Original size | 8,350 product images (80 classes) + 71 background, 680 shelf images; `TrainingFiles.txt` lists **3,235** Food images | paper (arXiv:1707.08378): **70** images, 872 instances, 181 products | 11,743 images: 8,219 train / 588 val / 2,936 test (counted in the official CSVs); single class `object` |
+| Used here | gallery = **3,286** Food studio images: the 3,235 listed ones + 51 studio images present in the archive but missing from `TrainingFiles.txt`; 27 of the 182 annotated GP-180 products (104 of 939 instances, 70 of 658 test crops) exist only among these 51 | 74 images -> 72 valid (s2_26: planogram has 2 slots for 11 boxes; s2_29: no planogram) -> 20 val / 50 test / 2 spare (seed 437) | detector trained on the official train split (17 epochs, 1.705 GPU-hours), best weights chosen on the official val split; A1 on a seeded 600-image subset of the official test split (599 decodable, `test_274.jpg` is a truncated JPEG) |
+| Licence / terms | archive README: "for academic research purposes only. It cannot be used commercially." | none stated on the page, paper or gist | "solely for academic and non-commercial purposes" (repository README) |
+
+The difference between the 74 local and the 70 published GP-180 images cannot be resolved without the
+official zip: the paper lists no image ids. See `E:\CV\work\audit\DATASET_PROVENANCE_AUDIT.md`.
+
+Download Grocery Products from the link above and extract it. If the data lives
 elsewhere, create `configs/local.yaml`:
 
 ```yaml

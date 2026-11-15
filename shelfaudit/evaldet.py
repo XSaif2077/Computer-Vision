@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
 import numpy as np
 
@@ -26,8 +27,21 @@ def sku110k_official_map(cfg: dict) -> dict:
     metrics = model.val(data=str(write_data_yaml(cfg)), split="test", imgsz=imgsz, batch=8, conf=0.001, iou=0.6,
                         max_det=int(cfg["detector"]["infer"]["max_det"]), workers=2, plots=True, verbose=False,
                         project=str(path_of(cfg, "results_dir")), name="sku110k_test", exist_ok=True)
+    # The validator silently skips images it cannot decode; report how many it really scored.
+    subset = load_split(cfg, "sku110k_test_subset")
+    evaluated, ignored, restored = len(subset), [], 0
+    cache_file = path_of(cfg, "sku110k_root") / "labels.cache"
+    try:
+        cache = np.load(cache_file, allow_pickle=True).item()
+        listed = {Path(entry["im_file"]).name for entry in cache["labels"]}
+        ignored = sorted(set(subset) - listed)
+        evaluated = len(set(subset) & listed)
+        restored = sum("restored and saved" in str(m) for m in cache.get("msgs", []))
+    except Exception as error:                                   # cache format changed: keep the list size
+        ignored = [f"(could not read {cache_file.name}: {error})"]
     return {
-        "images": len(load_split(cfg, "sku110k_test_subset")), "imgsz": imgsz,
+        "images": evaluated, "images_in_subset": len(subset), "ignored_unreadable": ignored,
+        "jpegs_restored_by_validator": restored, "imgsz": imgsz,
         "map50": round(float(metrics.box.map50), 4), "map50_95": round(float(metrics.box.map), 4),
         "precision": round(float(metrics.box.mp), 4), "recall": round(float(metrics.box.mr), 4),
     }
