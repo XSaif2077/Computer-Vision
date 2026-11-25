@@ -18,6 +18,21 @@ shelf photo ──> YOLO11s detector (one class: "object", fine-tuned on SKU-110
 No classifier is trained per product: adding a product is one command that embeds its reference
 image (`add-sku`). Only the detector is trained (1.7 GPU-hours on a Colab T4).
 
+## Recognize · Remember · Review (teacher's grading rubric)
+
+| Step | What the system does | Demo tab / command |
+|---|---|---|
+| **Remember** | learns products from **one photo each**, several at once, with no retraining; 3,286 products are already remembered | *2 · Gallery*, `enroll`, `add-sku`, `remove-sku` |
+| **Recognize** | finds and identifies every product in a new shelf photo (upload or camera), or calls it *unknown* | *1 · Audit*, `audit` |
+| **Review** | per-slot report against the expected layout (correct / misplaced / missing / unknown), annotated photo, JSON/CSV, and a **dated history** of every audit | *1 · Audit*, *3 · History*, `history` |
+
+Like the attendance example (photograph the students once, recognize them in tomorrow's class photo): products
+stand in for students, the planogram for the class list, and the dated history for the attendance sheet. Accuracy
+on held-out test photos: 97.1 % of products found, 80.5 % top-1 / 97.0 % top-5 identified, 82.1 % of planogram
+violations caught with 8.2 % false alarms; unknown-product rejection is weak (40.3 %). Demo scripts, including one
+with your own products: [`docs/RECOGNIZE_REMEMBER_REVIEW.md`](docs/RECOGNIZE_REMEMBER_REVIEW.md). Start the demo on
+a copy of the gallery with `.\scripts\windows\demo.ps1`.
+
 ## Results
 
 `python -m shelfaudit evaluate` writes `results/summary.md` (acceptance table A1-A6 on the fixed
@@ -55,9 +70,14 @@ python -m shelfaudit inject s2_10 --out outputs/s2_10_bad.json    # F5: seeded v
 python -m shelfaudit remove-sku Food/Tea/44 Food/Tea/46   # products become "unknown"
 python -m shelfaudit add-sku Food/Tea/44                  # F6: index one reference image, no retraining
 python -m shelfaudit add-sku My/New/Product --image photo_of_product.jpg
+python -m shelfaudit enroll my_product_photos --prefix My/  # REMEMBER many: one photo per product, file name = id
+python -m shelfaudit history                              # REVIEW: dated log of every audit, totals per day
 python -m shelfaudit list-skus --contains Tea
 python -m shelfaudit --set detector.infer.conf=0.3 audit s2_10    # override any config value
 ```
+
+Every `audit` (and every audit in the demo) is also kept in `paths.history_dir` (`D:/CV/work/history` on the
+project PC) with its annotated photo and JSON/CSV report; `--no-history` skips this. Evaluation never writes there.
 
 A planogram is a small JSON file - shelf rows from top to bottom, slots from left to right:
 
@@ -89,14 +109,14 @@ Dates are the dates the files were saved on the project PC (Bangladesh time, UTC
 | Licence / terms | archive README: "for academic research purposes only. It cannot be used commercially." | none stated on the page, paper or gist | "solely for academic and non-commercial purposes" (repository README) |
 
 The difference between the 74 local and the 70 published GP-180 images cannot be resolved without the
-official zip: the paper lists no image ids. See `E:\CV\work\audit\DATASET_PROVENANCE_AUDIT.md`.
+official zip: the paper lists no image ids. See `docs/audit/DATASET_PROVENANCE_AUDIT.md`.
 
 Download Grocery Products from the link above and extract it. If the data lives
 elsewhere, create `configs/local.yaml`:
 
 ```yaml
 paths:
-  grocery_root: E:/CV/Grocery_products
+  grocery_root: D:/CV/Grocery_products
 ```
 
 ### Fixed protocol (C4)

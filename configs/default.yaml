@@ -19,6 +19,7 @@ paths:
   detector_weights: artifacts/detector/sku110k_yolo11s.pt
   results_dir: results
   runs_dir: artifacts/runs              # Ultralytics training logs
+  history_dir: outputs/history          # REVIEW: dated log of every demo / `audit` run (never written by evaluate)
 
 # ----------------------------------------------------------------------------- datasets
 gp180:
@@ -190,3 +191,4 @@ eval:
 demo:
   server_port: 7860
   share: false
+  threshold_range: [0.5, 2.5]           # demo slider for the unknown-product threshold (starts at the validated value)

@@ -48,6 +48,7 @@ review it and tick only the items they personally did before submission.**
 | 18 | Audit (2026-11-15): 46 of 250 injected test planograms violated outside 10-20 % (rounding of the slot count). | Independent check script (`E:\CV\work\audit`). | Slot count clamped to ⌈0.10·T⌉…⌊0.20·T⌋; new unit test; tuning + test evaluation re-run into `results_v2` (v1 kept). |
 | 19 | Audit: the Ultralytics validator skipped the truncated `test_274.jpg`, so A1 used 599 images while `detector.json` said 600; it also re-saved 37 SKU-110K test JPEGs in place. | Independent A1 re-computation. | `detector.json` now records the images actually scored and the ignored files. |
 | 20 | Audit: ORB per-crop latency used 20 runs (C9 asks for ≥ 100); per-crop latency was missing from the summary table (F2); the README had no dataset URLs/dates (C2); the viva guide used a validation image. | Requirement-by-requirement audit. | 100 runs for every method; latency columns added; README provenance table; viva guide uses test image `s2_11` on a copy of the index. |
+| 21 | Own-products rehearsal (2026-11-25): swapping two near-identical packages of one brand was **not** flagged, and the first slider label wrongly claimed that a higher threshold makes the whole audit stricter (it only relabels facings that do not match their slot: UNKNOWN vs MISPLACED). | Stand-in rehearsal with photos cut from other shelf images; slider tested at 0.5 / 1.41 / 2.4. | The demo guide asks for clearly different products and documents the limit; slider label, viva guide and rubric guide corrected. |
 
 ## 4. What the agent could NOT do
 
@@ -78,6 +79,8 @@ to review or confirm. Nothing in 5.3 is claimed without a record; everything els
 | 2026-11-15 | **A1 image count corrected.** The validator skipped the truncated `test_274.jpg`: A1 is on 599 images, not 600. ORB latency now 100 runs; per-crop latency in the summary; README dataset provenance; viva guide on a test image. | Claude Code | section 3 #19-20 |
 | 2026-11-15 | Reconstructed C3 training record from the checkpoint (labelled as reconstruction) | Claude Code | `E:\CV\work\runs\detector\` |
 | 2026-11-15 | Draft IEEE report (`E:\CV\work\report\`), this draft section, local git commit (not pushed) | Claude Code | report files, `git log` |
+| 2026-11-25 | Integrity check after the storage relocation E:\CV → D:\CV: archive manifests, recorded hashes, git fsck, dataset decode, live audit; `configs/local.yaml` repointed to D: | Claude Code | backup `D:\CV\_backup\relocation_20261125_114646` |
+| 2026-11-25 | Tailoring to the teacher's Recognize - Remember - Review rubric: batch enrolment (`enroll.py`, `enroll`), dated audit history (`history.py`, `history`), demo tabs Audit / Gallery / History with a session-only threshold slider, `scripts/windows/demo.ps1` (gallery copy), `docs/RECOGNIZE_REMEMBER_REVIEW.md`, 3 new unit tests | Claude Code | backup `D:\CV\_backup\tailoring_20261125_115819`; section 3 #21 |
 
 ### 5.2 Tests and checks performed by AI tools (not by the students)
 
@@ -91,6 +94,8 @@ to review or confirm. Nothing in 5.3 is claimed without a record; everything els
 | Viva rehearsal (remove 2 SKUs, re-add, hand-edit planogram, audit) on test image s2_11, on a copy of the index | worked, 53 s in total | `E:\CV\work\audit\viva\viva_log.txt` |
 | Gradio demo opened and used in the browser (v1 and after the fixes) | audit, inject and downloads work | `audit\METRIC_REPRODUCTION.md` |
 | Failure images opened and looked at (3 of 25) | genuine crops; grouping plausible | `audit\METHODOLOGY_AUDIT.md` |
+| 2026-11-25 relocation check | 474/474 + 47/48 archived files byte-identical (the 1 difference is the team's own Word edit of the report); checkpoint and dataset archive hashes match; git fsck clean; 11,297 dataset images decode; live audit of s2_11 identical to 15 Nov | this session's log; `docs/RECOGNIZE_REMEMBER_REVIEW.md` |
+| 2026-11-25 own-products rehearsal (stand-in photos cut from other shelf photos) | remember 4/4, day-1 audit 100 %, removed product and different-product swap flagged, near-identical swap **not** flagged; history, slider and all three demo tabs work; 25 unit tests pass | `docs/RECOGNIZE_REMEMBER_REVIEW.md` §6 |
 
 ### 5.3 What the available records show the students did
 
@@ -98,6 +103,10 @@ to review or confirm. Nothing in 5.3 is claimed without a record; everything els
   2026-11-13) and the trained checkpoint downloaded from Drive (on the PC since 2026-11-15 16:31).
 * Ran the Colab training session (the AI tools had no Colab access).
 * Asked for, and approved, the local run, the audit and this documentation in chat with the AI assistant.
+* Moved the project from `E:\CV` to `D:\CV` after a storage fault (2026-11-24) and shared the teacher's new
+  Recognize - Remember - Review grading announcement (2026-11-25).
+* Edited the full IEEE report in Word on 2026-11-21 (document property *last modified by: Saif Ahmed*,
+  revision 3): the only change is that Mahadi's author entry was removed.
 
 No file records a student running the tests, reading the code or checking a number. Those items are in 5.4.
 
@@ -108,7 +117,12 @@ No file records a student running the tests, reading the code or checking a numb
 - [ ] **Saif**: confirm the Colab training GPU was a Tesla T4, and if possible add the original Drive files
       (`results/detector_training.json`, `runs/detector/results.csv`, `args.yaml`, plots) to
       `E:\CV\work\runs\detector\original_colab\`.
-- [ ] **Both**: read every module with `docs/VIVA_GUIDE.md` and can explain it, especially the four fixes above.
+- [ ] **Saif**: confirm whether removing Mahadi from the report's author list (Word edit of 2026-11-21) was
+      intended; if so, the `.tex`, `.md`, public copy, README and this log must say the same.
+- [ ] **Both**: rehearse the own-products demo (`docs/RECOGNIZE_REMEMBER_REVIEW.md` §5) with real products and
+      the real camera; it was only rehearsed with stand-in photos.
+- [ ] **Both**: read every module with `docs/VIVA_GUIDE.md` and can explain it, especially the four fixes above
+      and the new `enroll.py` / `history.py` (§11b).
       Notes on what you changed yourselves: ...
 - [ ] **Both**: looked at all 25 failure images (`results_v2\failures\`) and agree with the grouping (or changed it).
 - [ ] **Both**: checked every number in the report against `E:\CV\work\results_v2\summary.md`.

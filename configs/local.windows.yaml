@@ -1,11 +1,13 @@
 # Settings for the Windows PC.  setup.ps1 copies this file to configs/local.yaml (machine-specific,
-# never committed).  Generated work lives in E:/CV/work so that it survives a code update.
+# never committed).  Generated work lives in D:/CV/work so that it survives a code update.
+# (The project moved from E:/CV to D:/CV on 2026-11-24 after a storage fault.)
 paths:
-  grocery_root: E:/CV/Grocery_products            # extracted Grocery Products (Training/ Testing/ bb/ planos/)
-  sku110k_root: E:/CV/SKU-110K                     # only the 600-image test subset is needed (A1)
-  detector_weights: E:/CV/sku110k_yolo11s.pt       # the detector TRAINED on Colab (never the pretrained file)
-  index_dir: E:/CV/work/artifacts/index
-  runs_dir: E:/CV/work/runs
-  results_dir: E:/CV/work/results
+  grocery_root: D:/CV/Grocery_products            # extracted Grocery Products (Training/ Testing/ bb/ planos/)
+  sku110k_root: D:/CV/SKU-110K                     # only the 600-image test subset is needed (A1)
+  detector_weights: D:/CV/sku110k_yolo11s.pt       # the detector TRAINED on Colab (never the pretrained file)
+  index_dir: D:/CV/work/artifacts/index
+  runs_dir: D:/CV/work/runs
+  results_dir: D:/CV/work/results_v2               # official results (after the audit fixes); v1 in D:/CV/work/results
+  history_dir: D:/CV/work/history                  # REVIEW: dated log of every demo / `audit` run
 eval:
   local_workers: 4          # ORB/SIFT processes; each holds the whole gallery index (raise if RAM allows)

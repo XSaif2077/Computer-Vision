@@ -4,6 +4,7 @@ Run with:  python -m pytest -q
 """
 import math
 import random
+from pathlib import Path
 
 import numpy as np
 
@@ -236,6 +237,67 @@ def test_add_and_remove_sku_without_retraining(tmp_path):
     reloaded = GalleryIndex.load(tmp_path / "idx")
     assert reloaded.skus == index.skus and reloaded.remove_sku("blue") == 1 and reloaded.remove_sku("blue") == 0
     assert reloaded.skus[int(reloaded.similarities(query).argmax())] != "blue"
+
+
+# ----------------------------------------------------------------------------- remember (batch enrolment)
+def test_product_ids_from_photo_names():
+    from shelfaudit.enroll import product_ids
+
+    items = product_ids(["a/Parle G.jpg", "b/lux-soap.PNG", "c/notes.txt", "d/tea.jpeg", "e/tea.png"], "My")
+    assert [sku for sku, _ in items] == ["My/Parle_G", "My/lux-soap", "My/tea", "My/tea_2"]   # .txt skipped
+    assert [sku for sku, _ in product_ids(["x/biscuit.jpg"], "")] == ["biscuit"]
+
+
+def test_enrol_reports_bad_photos_and_replacements(tmp_path):
+    import cv2
+
+    from shelfaudit.enroll import enrol, product_ids
+
+    class FakeRecognizer:                                      # stands in for the real one (no networks)
+        skus = ["Food/Tea/44"]
+
+        def add_sku(self, sku, path):
+            image = cv2.imread(str(path))
+            if image is None:
+                raise ValueError("unreadable image")
+            if sku not in self.skus:
+                self.skus.append(sku)
+            return 0.01
+
+    for name in ("biscuit.png", "soap.png"):
+        cv2.imwrite(str(tmp_path / name), np.zeros((20, 20, 3), np.uint8))
+    (tmp_path / "broken.jpg").write_bytes(b"not an image")
+    recognizer = FakeRecognizer()
+    results = enrol(recognizer, product_ids(sorted(tmp_path.iterdir()), "My/"))
+    assert [r["sku"] for r in results] == ["My/biscuit", "My/broken", "My/soap"]
+    assert "error" in results[1] and all("error" not in r for r in (results[0], results[2]))
+    assert "My/broken" not in recognizer.skus and "My/soap" in recognizer.skus
+    again = enrol(recognizer, product_ids([tmp_path / "soap.png"], "My/"))
+    assert again[0]["replaced"] is True                         # re-enrolling a product replaces its gallery row
+
+
+# ----------------------------------------------------------------------------- review (audit history)
+def test_audit_history_is_dated_and_reviewable(tmp_path):
+    from shelfaudit import history
+
+    plan = {"rows": [["A", "B", "C"], ["D", "E"]]}
+    observations = perfect_observer(plan)
+    report = audit(plan, observations)
+    report["settings"] = {"gallery_products": 5, "open_set_threshold": 1.41}
+    image = np.zeros((600, 400, 3), np.uint8)
+    first = history.record(tmp_path, report, image, "shelf Monday", "my shelf", 0.5)
+    second = history.record(tmp_path, report, image, "shelf Monday", "my shelf", 0.4)   # same second
+    assert first["audit_id"] != second["audit_id"]               # never overwrites an earlier audit
+    for key in ("image", "json", "csv"):
+        assert Path(first["paths"][key]).exists()
+    rows = history.load(tmp_path)
+    assert len(rows) == 2 and list(rows[0]) == history.COLUMNS and rows[0]["photo"] == "shelf Monday"
+    assert float(rows[0]["compliance_pct"]) == 100.0 and rows[0]["timestamp"][:4].isdigit()
+    s = history.summarise(rows)
+    assert s["audits"] == 2 and s["photos"] == 1 and s["mean_compliance_pct"] == 100.0
+    assert list(s["per_day"].values())[0]["audits"] == 2
+    assert history.load_audit(rows[1])["summary"]["correct"] == 5
+    assert history.load(tmp_path / "nothing_yet") == [] and history.summarise([])["audits"] == 0
 
 
 # ----------------------------------------------------------------------------- open-set rules (F3 / A4)

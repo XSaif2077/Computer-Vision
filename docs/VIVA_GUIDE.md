@@ -203,6 +203,27 @@ indistinguishable from "everything in between shifted by one", so the answer wou
 `report.py` draws green / red / orange boxes, dashed magenta boxes where a product is missing,
 blue boxes for extras, and writes JSON and CSV.
 
+## 11b. `enroll.py`, `history.py`, `app.py` - Remember and Review (added 2026-11-25)
+
+Added for the teacher's Recognize - Remember - Review rubric (`docs/RECOGNIZE_REMEMBER_REVIEW.md`).
+
+* `enroll.product_ids` turns photo file names into product ids (`parle_g.jpg` + prefix `My/` -> `My/parle_g`;
+  non-images are skipped, repeated names get `_2`). `enroll.enrol` calls `Recognizer.add_sku` for each photo.
+  That is the same one-row-per-product update as F6: nothing is retrained, and a bad photo is reported, not fatal.
+* `history.record` saves one audit's annotated photo + JSON + CSV in a new dated folder
+  (`<history_dir>/<YYYYmmdd_HHMMSS>_<photo name>/`) and appends one row to `audit_history.csv`.
+  `history.summarise` gives the totals per day for the *History* tab. Only the demo and the `audit` command write
+  there, never `tune` or `evaluate`, so the history cannot change any reported number.
+* `app.py` has three tabs: *Audit (recognize)*, *Gallery (remember)*, *History (review)*. The threshold slider
+  sets `recognition.open_set.thresholds.fusion` in memory for the session only. It starts at the validated value
+  (`validated_threshold`), and the YAML files are never written.
+
+Likely questions: *Why does the slider not change the compliance of matching slots?* A slot is CORRECT when the
+expected product passes the planogram-aware check (`pipeline.make_agree`). The open-set threshold only decides
+whether a NON-matching facing is UNKNOWN (not in the gallery) or MISPLACED (another known product). *Can a demo
+spoil the reported results?* No. `scripts/windows/demo.ps1` runs on a copy of the gallery, and `evaluate`
+refuses to mix results of other settings (`run_identity.json`).
+
 ## 12. `evaluate.py` and friends - how each number is produced
 
 | Number | Function | Notes |
@@ -221,25 +242,32 @@ Use a **held-out test image** (C11) - `s2_11` is in `splits/gp180_test.txt` and 
 Food/Tea/45, neither of which is in the open-set "unknown" list. `remove-sku` / `add-sku` and the demo's
 *Gallery* tab **save** the gallery index, so rehearse on a copy and leave the evaluated index untouched:
 
+Easiest: `.\scripts\windows\demo.ps1` starts the demo on a copy of the gallery (`D:\CV\work\demo_index`;
+`-Fresh` resets it). The same steps on the command line, on that copy:
+
 ```powershell
-Copy-Item E:\CV\work\artifacts\index\fusion E:\CV\work\viva_index\fusion -Recurse   # once (PowerShell)
-$v = "--set", "paths.index_dir=E:/CV/work/viva_index"
+$v = "--set", "paths.index_dir=D:/CV/work/demo_index"          # the copy made by demo.ps1
 python -m shelfaudit @v remove-sku Food/Tea/44 Food/Tea/45
 python -m shelfaudit @v audit s2_11 --out outputs/viva_removed   # these slots now show UNKNOWN or MISPLACED
 python -m shelfaudit @v add-sku Food/Tea/44
 python -m shelfaudit @v add-sku Food/Tea/45                      # one studio image each, seconds, no retraining
 # hand-edit the planogram: save the "planogram" part of data/prepared/s2_11.json as my.json, change a SKU, then
 python -m shelfaudit @v audit s2_11 --planogram my.json --out outputs/viva_edited
-python -m shelfaudit @v demo                                     # same steps in the browser
+python -m shelfaudit history                                     # every audit above, with date and time
 ```
 
-In the demo: *Gallery* tab -> remove / add; *Audit* tab -> choose `s2_11 (test)`, edit the JSON,
-*Run audit*, download the annotated image, JSON and CSV. (Rehearsed on 2026-11-15, see
-`E:\CV\work\audit\METHODOLOGY_AUDIT.md`.)
+In the demo: *2 · Gallery* -> forget / remember (one product, or several photos at once); *1 · Audit* ->
+choose `s2_11 (test)`, edit the JSON, *Run audit*, download the annotated image, JSON and CSV; *3 · History*
+-> every audit with date and time, re-open one, download the CSV. (Rehearsed on 2026-11-15 and 2026-11-25; see
+`docs/audit/METHODOLOGY_AUDIT.md` and `docs/RECOGNIZE_REMEMBER_REVIEW.md`, which also has a demo with your own
+products for the teacher's Recognize - Remember - Review rubric.)
 
 ## 14. Honest limitations to mention before being asked
 
-* Near-identical variants in the *same* colour are still confused (no text reading).
+* Near-identical variants in the *same* colour are still confused (no text reading); a swap of two such
+  look-alikes is usually not flagged (rehearsal 2026-11-25), so demo with clearly different products.
+* The demo's threshold slider only changes how a product that does NOT match its slot is labelled (UNKNOWN below
+  it, MISPLACED above it), for the current session; the reported results use the validated value 1.41.
 * Unknown-product rejection depends on a threshold tuned on only 20 validation images.
 * GP-180 annotations skip some visible products (e.g. half-visible ones at the border), so
   precision of the detector cannot be measured there; such boxes are reported as *extra*.

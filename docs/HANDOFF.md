@@ -1,8 +1,17 @@
 # HANDOFF - where the project stands (updated by the AI assistant at every milestone)
 
-_Last update: 2026-11-15 (Dhaka), local Windows plan_
+_Last update: 2026-11-25 (Dhaka), project now in D:\CV_
 
 ## State
+_2026-11-25: MOVED to `D:\CV` after a storage fault (E: is gone) and TAILORED to the teacher's new
+Recognize - Remember - Review rubric._ Everything verified intact on D: (archive manifests, hashes, git fsck,
+dataset decode, live audit identical to 15 Nov); `configs/local.yaml` repointed to D:. New: batch enrolment
+(`enroll`), dated audit history (`history`, *History* tab), demo tabs Audit / Gallery / History with a session-only
+threshold slider, `scripts/windows/demo.ps1` (works on a gallery copy), `docs/RECOGNIZE_REMEMBER_REVIEW.md`
+(rubric mapping, demo with own products, rehearsal results). 25 tests pass. Not committed yet. Open: own-products
+demo with real photos, author list (Saif removed Mahadi in the Word report on 2026-11-21), old `E:\CV` paths in the
+audit/AI-log/LOCAL_WINDOWS documents, refresh of the submission archives.
+
 _2026-11-15 night: TEACHER-SPEC AUDIT done (`E:\CV\work\audit\FINAL_COMPLIANCE_MATRIX.md`)._ Fixes: F5 rate now
 always 10-20 %, A1 records 599 scored images (truncated test_274.jpg), ORB latency 100 runs, crop latency in
 summary, README dataset provenance, viva guide on test image s2_11. Re-tuned + re-evaluated into

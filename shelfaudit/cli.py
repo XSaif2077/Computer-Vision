@@ -100,6 +100,52 @@ def cmd_add_sku(cfg, args):
     print(f"add-sku finished in {time.perf_counter() - start:.2f} s (including model loading)")
 
 
+def cmd_enroll(cfg, args):
+    """REMEMBER: index every photo in a folder at once (one photo per product; the file name is the product id)."""
+    from .enroll import enrol, product_ids
+    from .recognizer import Recognizer
+
+    start = time.perf_counter()
+    folder = Path(args.folder)
+    if not folder.is_dir():
+        raise SystemExit(f"not a folder: {folder}")
+    items = product_ids(sorted(p for p in folder.iterdir() if p.is_file()), args.prefix)
+    if not items:
+        raise SystemExit(f"no product photos (.jpg .jpeg .png .bmp .webp) in {folder}")
+    print(f"gallery index: {path_of(cfg, 'index_dir')}  (for a demo, use a copy: scripts/windows/demo.ps1 "
+          "or --set paths.index_dir=...)")
+    for method in args.method or [cfg["recognition"]["method"]]:
+        recognizer = Recognizer(cfg, method).load()
+        results = enrol(recognizer, items, log=print)
+        recognizer.save()
+        added = sum("error" not in r for r in results)
+        print(f"  [{method}] {added} of {len(items)} photos remembered; gallery now holds {len(recognizer.skus)} products")
+    print(f"enroll finished in {time.perf_counter() - start:.1f} s (including model loading) - no retraining")
+
+
+def cmd_history(cfg, args):
+    """REVIEW: the dated audit history (every demo and `audit` run), with totals per day."""
+    from .history import LOG_NAME, load, summarise
+
+    history_dir = path_of(cfg, "history_dir")
+    rows = load(history_dir)
+    if not rows:
+        print(f"no audits logged yet in {history_dir}")
+        return
+    s = summarise(rows)
+    print(f"{s['audits']} audits of {s['photos']} photo(s), {s['first']} .. {s['last']}; "
+          f"mean compliance {s['mean_compliance_pct']} %")
+    for day, d in s["per_day"].items():
+        print(f"  {day}: {d['audits']} audit(s), mean compliance {d['mean_compliance_pct']} %, "
+              f"{d['issues']} flagged slot(s)")
+    print("latest audits:")
+    for r in rows[-int(args.last):]:
+        print(f"  {r['timestamp']}  {r['photo'][:28]:28s} compliance {float(r['compliance_pct']):5.1f} %  "
+              f"correct {r['correct']}, misplaced {r['misplaced']}, missing {r['missing']}, unknown {r['unknown']}"
+              f"  -> {r['folder']}")
+    print(f"log: {history_dir / LOG_NAME}")
+
+
 def cmd_remove_sku(cfg, args):
     """Remove products from the gallery index (they become 'unknown' to the system)."""
     from .recognizer import Recognizer
@@ -161,6 +207,13 @@ def cmd_audit(cfg, args):
             print(f"  row {slot['row']} slot {slot['position']}: expected {slot['expected']} -> {slot['status'].upper()}"
                   + (f" (found {slot['observed']})" if slot["observed"] else ""))
     print(f"time: {report['timing']['total_ms']:.0f} ms   outputs: {paths['image']}, {paths['json']}, {paths['csv']}")
+    if not args.no_history:                                   # REVIEW: keep a dated copy in the audit history
+        from .history import record as record_history
+
+        row = record_history(path_of(cfg, "history_dir"), report, image, stem,
+                             Path(args.planogram).name if args.planogram else f"{stem} reference planogram",
+                             report["timing"]["total_ms"] / 1000)
+        print(f"logged in the audit history: {row['folder']}")
 
 
 def cmd_inject(cfg, args):
@@ -317,6 +370,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--method", action="append", help=method_help)
     p.set_defaults(func=cmd_add_sku)
 
+    p = sub.add_parser("enroll", help="REMEMBER many products at once: one photo per product, file name = product id")
+    p.add_argument("folder", help="folder with one photo per product, e.g. parle_g.jpg, lux_soap.png")
+    p.add_argument("--prefix", default="My/", help="prefix of the new product ids (default: My/)")
+    p.add_argument("--method", action="append", help="recognition method (repeatable); default: the main method")
+    p.set_defaults(func=cmd_enroll)
+
     p = sub.add_parser("remove-sku", help="remove products from the gallery index")
     p.add_argument("sku", nargs="+", help="one or more SKU ids")
     p.add_argument("--method", action="append", help=method_help)
@@ -333,7 +392,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--planogram", help="planogram JSON file (overrides the dataset planogram)")
     p.add_argument("--out", default="outputs", help="output folder")
     p.add_argument("--gt-boxes", action="store_true", help="use the annotated boxes instead of the detector")
+    p.add_argument("--no-history", action="store_true", help="do not log this audit in the audit history")
     p.set_defaults(func=cmd_audit)
+
+    p = sub.add_parser("history", help="REVIEW the dated audit history (demo and `audit` runs), totals per day")
+    p.add_argument("--last", type=int, default=15, help="how many of the latest audits to list (default 15)")
+    p.set_defaults(func=cmd_history)
 
     p = sub.add_parser("inject", help="F5: create a violation-injected planogram with known answers")
     p.add_argument("image_id", nargs="?", help="GP-180 image id whose planogram is edited")
