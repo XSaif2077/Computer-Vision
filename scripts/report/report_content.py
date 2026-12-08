@@ -4,7 +4,7 @@ Inline markup: **bold**, *italic*, `code`.  Block types: h1, h2, p, bullets, tab
 import json
 from pathlib import Path
 
-N = json.loads(Path(r"E:\CV\work\report\build\numbers.json").read_text())
+N = json.loads(Path(__file__).with_name("numbers.json").read_text())        # written by collect_numbers.py
 rec, comp, lat = N["recognition"], N["compliance"], N["latency"]
 a1, a2 = N["a1"], N["a2"]
 fp = comp["full_pipeline"]
@@ -18,8 +18,8 @@ fus = rec["fusion"]
 rep_a1 = N["repro"]["a1"]["readable_images"]
 
 TITLE = "Retail Shelf Planogram Compliance with Open-Set SKU Recognition"
-AUTHORS = [("Saif Ahmed Digonto", "Department of Computer Science and Engineering", "Daffodil International University"),
-           ("Mahadi", "Department of Computer Science and Engineering", "Daffodil International University")]
+AUTHORS = [("Saif Ahmed Digonto", "Department of Computer Science and Engineering",
+            "Daffodil International University, Dhaka, Bangladesh")]          # single-author project
 
 ABSTRACT = (
     "Supermarkets audit shelves against planograms, while catalogues change every week. We present a shelf-audit "
@@ -56,7 +56,8 @@ BODY = [
       "command. We report all six acceptance criteria (A1-A6) on fixed test splits, including the two that we did not "
       "meet or could not measure, and we document every deviation of the available data from the brief."),
 ("p", "**Contributions.** (1) A complete, reproducible pipeline (detector, retrieval, open-set decision, row grouping, "
-      "two-level sequence alignment, seeded violation injection, annotated reports, CLI and Gradio demo). (2) A comparison "
+      "two-level sequence alignment, seeded violation injection, annotated reports, CLI, and a Gradio demo organised as "
+      "recognize, remember and review, with one-photo enrolment and a dated audit history). (2) A comparison "
       "of a classical local-feature baseline, a CNN and two ViT embeddings on the same test crops, with accuracy, latency "
       "per crop and index memory. (3) Controlled ablations of the recognition cues, the open-set rule, the detector "
       "inference mode and the compliance components. (4) An honest analysis of the open-set gap, and an independent "
@@ -129,7 +130,7 @@ BODY = [
       "1.7-hour time budget. Training ran for **17 epochs in 1.705 GPU-hours** in one session, reaching validation "
       "mAP@0.5 = 0.937 (mAP@0.5:0.95 = 0.593) on the 588 official validation images (Fig. 2). These values are read from "
       "the checkpoint; the original Colab console log was not kept, and the training GPU (a Tesla T4) is documented by the "
-      "team's records only, because the checkpoint does not store it. GP-180 shelf photos are close-ups in which products "
+      "author's own records only, because the checkpoint does not store it. GP-180 shelf photos are close-ups in which products "
       "are three to four times larger than in SKU-110K, so inference supports single-scale, multi-scale (merged input "
       "sizes) and tiled (2x2 overlapping tiles plus the full image) modes; boxes are merged with non-maximum suppression "
       "and a containment test. Multi-scale 320+640 px was chosen on validation (Table IV)."),
@@ -170,7 +171,8 @@ BODY = [
       "injections fall outside 10-20 %; the slot count is now clamped to the range, and validation tuning and test "
       "evaluation were re-run (all reported numbers are from that run). Adding a product (`add-sku`) embeds its one "
       "studio image and inserts a gallery row. Each audit writes an annotated image (green correct, red misplaced, magenta "
-      "missing, blue extra or unknown) and JSON and CSV reports. A CLI and a Gradio demo expose the pipeline."),
+      "missing, blue extra or unknown) and JSON and CSV reports. A CLI and a Gradio demo expose the pipeline "
+      "(Section VII)."),
 # ------------------------------------------------------------------------------------------- V
 ("h1", "Results"),
 ("p", f"All numbers are on the **test** splits and were produced by one evaluation command; an independent script with "
@@ -297,29 +299,84 @@ BODY = [
       "the border (5) and one complete miss - need tiled or smaller-scale inference and a rule to ignore border facings."),
 ("fig", "failure_cases.png", "Genuine failure cases from the GP-180 test split, grouped by cause (shelf crop, "
         "prediction, true product). Images are derived from the Grocery Products dataset (academic use only).",
- 7.0, True, True),
+ 4.4, True, True,
+ "Fig. {n} is omitted from this public copy: it shows genuine failure-case crops derived from the Grocery Products / "
+ "GP-180 images (academic use only). The full report with this figure is provided privately; the images are in "
+ "results_v2/failures/."),
 # ------------------------------------------------------------------------------------------- VII
+("h1", "Demo Application: Recognize, Remember, Review"),
+("p", "The demo (C11) wraps the pipeline in three steps that mirror an automatic attendance system, which recognises "
+      "registered people in a new group photo. **Recognize** (*Audit* tab): a shelf photo is picked from the dataset, "
+      "uploaded or taken with the camera; the planogram is edited by hand as JSON or drafted from what the system sees "
+      "in the photo; seeded violations can be injected; the audit returns the annotated image, a per-slot table and JSON "
+      "and CSV files (Fig. 7). **Remember** (*Gallery* tab): products are added from one photo each, one or several at a "
+      "time (the file name becomes the product id), or removed, without retraining. **Review** (*History* tab): every "
+      "audit is logged with its date and time, photo and planogram names and per-status counts, with totals per day; "
+      "past audits can be re-opened and the log exported as CSV (Fig. 8). A slider changes the unknown-product threshold "
+      "for the current session only; it starts at the validated value (1.4149), which all reported results use. The demo "
+      "works on a copy of the gallery index, so products added or removed during a demonstration never change the "
+      "evaluated index."),
+("p", "Figs. 7 and 8 come from a rehearsal of the brief's live viva change on the held-out test image s2_11, run on a "
+      "CPU-only machine. The reference planogram gives 100 % compliance (11 of 11 slots). Removing `Food/Tea/44` and "
+      "`Food/Tea/45` from the gallery drops compliance to 27.3 %: the eight affected facings are matched to a look-alike "
+      "product and reported as misplaced rather than unknown (Section V-D). Adding both back with the indexing command "
+      "restores 100 %. A hand edit that makes one slot expect a different product (`Food/Coffee/12`) is flagged exactly "
+      "(90.9 %); in a separate run, an edit to the look-alike `Food/Tea/45` was not flagged (Section V-E)."),
+("fig", "app_audit_handedit.png", "Recognize step of the demo: audit of the held-out test image s2_11 against a "
+        "hand-edited planogram in which row 1, slot 1 expects Food/Coffee/12. The edited slot is marked WRONG (red) and "
+        "listed as misplaced; all other slots are correct (compliance 90.9 %). Shelf image from the Grocery Products "
+        "dataset (academic use only).", 5.8, True, True,
+ "Fig. {n} is omitted from this public copy because it shows a Grocery Products shelf photograph (academic use only); "
+ "it is included in the full report."),
+("fig", "app_history.png", "Review step of the demo: the dated audit history of the viva-change rehearsal (reference "
+        "planogram, two products removed, the products added back, hand-edited planogram), newest first.",
+ 5.8, True, False),
+# ------------------------------------------------------------------------------------------- VIII
 ("h1", "Ethics, Limitations and Conclusion"),
 ("p", "**Ethics and licences.** The datasets are licensed for academic, non-commercial use; we do not redistribute "
       "images, and figures derived from them appear only in this report. Shelf photographs can capture shoppers or staff; "
       "a deployed system should blur people and should not be used to monitor workers. Automatic audits that miss "
       "violations or raise false alarms can shift blame to store staff, so the per-slot evidence (annotated image, scores) "
-      "is reported with every decision. AI coding assistants were used extensively; their contributions, the errors they "
-      "made and the corrections are listed in our AI-usage log."),
+      "is reported with every decision. AI coding assistants were used extensively; what was delegated to them, what "
+      "failed and what was checked is summarised in Appendix A and listed in full in the repository's AI-usage log."),
 ("p", "**Limitations.** (1) The official GP-180 archive was unavailable; our 74 (72 valid) bundled annotations may "
       "differ from the 70 images of [4]. (2) The gallery has 3,286 rather than 3,235 images, for the reason given in "
       "Section III. (3) Open-set rejection misses A4 by a wide margin. (4) T4 latency was not measured. (5) The validation "
       "split has only 20 images, all results come from one seed and no confidence intervals are given. (6) Swaps of "
       "look-alike neighbours are often missed. (7) The original Colab training log was not kept; the training record is "
-      "reconstructed from the checkpoint, and the training GPU rests on the team's records."),
+      "reconstructed from the checkpoint, and the training GPU rests on the author's records."),
 ("p", "**Conclusion.** A single class-agnostic detector, frozen DINOv2 and CLIP embeddings with a classical colour check, "
       "and two-level sequence alignment meet the detection, recognition and compliance targets on fixed test splits, and "
       "new products are added in well under a second without retraining. Rejecting unknown look-alike products remains "
       "the open problem: margin-based thresholds reach about 40 % rejection, and closing the gap will require evidence "
       "beyond global appearance, such as package text or geometric verification."),
-("p", "**Reproducibility and author contributions.** Code, configuration, split lists, pinned requirements and the "
-      "audit trail are in the project repository; `python -m shelfaudit train`, `evaluate` and `demo` are the three "
-      "entry points. [Authors: state each author's individual contributions here before submission.]"),
+("p", "**Reproducibility.** Code, configuration, split lists, pinned requirements and the audit trail are in the "
+      "project repository; `python -m shelfaudit train`, `evaluate` and `demo` are the three entry points, and the "
+      "evaluation command re-creates the test-split results of Sections V and VI (latency depends on the machine it runs on)."),
+("p", "**Author contribution.** This project was carried out by a single student. The author selected the project, "
+      "set the working rules for the AI coding assistants (for example, never tuning on test data and never reporting "
+      "local latency as T4 latency), ran the detector training on Google Colab, provided the computer used for tuning, "
+      "evaluation and the demo, and decided what to submit. The AI assistants wrote most of the code and the first "
+      "drafts of the documents (Appendix A)."),
+("appendix", "AI-Usage Summary"),
+("p", "**Tools.** Claude (Anthropic) in claude.ai chat sessions with remote access to the author's computer, and Claude "
+      "Code sessions on that computer. At the start, the author also supplied project roadmaps generated with ChatGPT "
+      "and Gemini."),
+("p", "**Delegated to the AI assistants.** The data protocol and fixed splits; the `shelfaudit` package (detector "
+      "wrapper, retrieval methods, open-set rules, row grouping, alignment, violation injection, reports, enrolment, "
+      "audit history, CLI and Gradio demo) and its unit tests; the Colab notebook and the Windows scripts; validation "
+      "tuning and test evaluation on the author's computer; the independent metric re-computation, the dataset "
+      "provenance and requirement audits; the figures, this report, the README, the viva guide and the AI-usage log."),
+("p", "**What failed and was corrected.** Plain cosine thresholds rejected only about 20 % of unknown crops, which "
+      "led to the colour cues and the validation-chosen rule families; a checkpoint check rejected the real "
+      "single-class checkpoint because the library names its class `item`; the local-feature index loader re-read its "
+      "arrays and ran out of memory with the full gallery; rounding let 46 of 250 injected test planograms fall outside "
+      "the 10-20 % rate, after which validation tuning and test evaluation were re-run; the A1 record first counted "
+      "600 instead of the 599 readable images; the ORB latency was first timed over 20 instead of 100 runs; and a first "
+      "report draft swapped two tables and invented the title of a cited repository."),
+("p", "**What was checked, and by whom.** The checks behind this report (unit tests, split hashes, dataset counts, "
+      "independent re-computation of A1-A6, the viva-change rehearsal) were run by the AI assistants, and their scripts "
+      "and outputs are in the repository (`docs/audit/`). The author has not re-run these checks himself."),
 ]
 
 REFERENCES = [

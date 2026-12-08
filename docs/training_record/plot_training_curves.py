@@ -1,7 +1,7 @@
 """Re-plot the detector training curves from the per-epoch history stored INSIDE the checkpoint
-(training_history_from_checkpoint.csv, extracted from E:/CV/sku110k_yolo11s.pt -> train_results).
+(training_history_from_checkpoint.csv, extracted from D:/CV/sku110k_yolo11s.pt -> train_results).
 These are not the original Colab plots (those were not downloaded); the numbers are the original ones.
-  E:\\CV\\venv\\Scripts\\python.exe -I E:\\CV\\work\\runs\\detector\\plot_training_curves.py
+  D:\\CV\\venv\\Scripts\\python.exe -I D:\\CV\\work\\runs\\detector\\plot_training_curves.py
 """
 import csv
 from pathlib import Path

@@ -242,7 +242,7 @@ Use a **held-out test image** (C11) - `s2_11` is in `splits/gp180_test.txt` and 
 Food/Tea/45, neither of which is in the open-set "unknown" list. `remove-sku` / `add-sku` and the demo's
 *Gallery* tab **save** the gallery index, so rehearse on a copy and leave the evaluated index untouched:
 
-Easiest: `.\scripts\windows\demo.ps1` starts the demo on a copy of the gallery (`D:\CV\work\demo_index`;
+Easiest: double-click `D:\CV\START_DEMO.bat`, or run `.\scripts\windows\demo.ps1`; both start the demo on a copy of the gallery (`D:\CV\work\demo_index`;
 `-Fresh` resets it). The same steps on the command line, on that copy:
 
 ```powershell

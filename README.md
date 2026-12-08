@@ -1,5 +1,7 @@
 # Shelf audit - planogram compliance with open-set SKU recognition
 
+**Author:** Saif Ahmed Digonto (single-student project), Department of CSE, Daffodil International University.
+
 CSE437 Computer Vision, Project 5. Given one photo of a supermarket shelf and its planogram, the
 system finds every product facing, identifies it from a gallery with **one studio image per
 product** (or labels it *unknown*), and reports which planogram slots are **correct, misplaced,
@@ -31,7 +33,23 @@ stand in for students, the planogram for the class list, and the dated history f
 on held-out test photos: 97.1 % of products found, 80.5 % top-1 / 97.0 % top-5 identified, 82.1 % of planogram
 violations caught with 8.2 % false alarms; unknown-product rejection is weak (40.3 %). Demo scripts, including one
 with your own products: [`docs/RECOGNIZE_REMEMBER_REVIEW.md`](docs/RECOGNIZE_REMEMBER_REVIEW.md). Start the demo on
-a copy of the gallery with `.\scripts\windows\demo.ps1`.
+a copy of the gallery by double-clicking `scripts\windows\START_DEMO.bat` (copy: `D:\CV\START_DEMO.bat`; it opens the
+browser when the models are loaded) or with `.\scripts\windows\demo.ps1`. Viva notes in Bengali:
+[`docs/VIVA_CHEATSHEET_BN.md`](docs/VIVA_CHEATSHEET_BN.md).
+
+## Report (C12)
+
+`docs/report/` holds the public copy of the 8-page IEEE report: `CSE437_P5_IEEE_Report.md`, the LaTeX sources
+(`.tex` = full, `_public.tex` = without dataset images), `CSE437_P5_IEEE_Report_public.pdf` and `.docx`. The full
+report (with figures made from dataset images) is kept out of the repository (C14). All copies are generated from one
+source, `scripts/report/report_content.py` (numbers in `scripts/report/numbers.json`, collected from the result files):
+
+```bash
+python scripts/report/build_report.py                 # writes .md, .tex and .docx (needs python-docx)
+pdflatex CSE437_P5_IEEE_Report.tex                    # twice; needs IEEEtran.cls 1.8b from CTAN
+```
+
+Set `CSE437_REPORT_DIR` (default `D:\CV\work\report`) and `CSE437_CV` (default `D:\CV`) to use other folders.
 
 ## Results
 
@@ -146,10 +164,13 @@ shelfaudit/
   violations.py                     F5  seeded violation injection with known answers
   pipeline.py report.py             F7  end-to-end audit, annotated image, JSON, CSV
   evaluate.py eval*.py metrics.py   tune + evaluate (A1-A6, ablations, latency, failure cases)
-  app.py cli.py                     Gradio demo, command line
+  enroll.py history.py              REMEMBER many products at once, REVIEW dated audit history
+  app.py cli.py                     Gradio demo (Audit / Gallery / History), command line
 tests/test_core.py        unit tests
 notebooks/                Colab notebook that runs everything on a T4
-docs/                     report, AI-usage log (C13), viva guide, hand-off notes
+scripts/windows/          setup, local run, demo launchers (demo.ps1, START_DEMO.bat)
+scripts/report/ scripts/audit/  report builder, audit and archive scripts
+docs/                     report, AI-usage log (C13), viva guide + Bengali cheat sheet, audit, hand-off notes
 results/                  metric files written by `evaluate`
 ```
 

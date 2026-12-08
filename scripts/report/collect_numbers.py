@@ -1,11 +1,13 @@
 """Collect every number the report uses from results_v2 + audit files into numbers.json (single source)."""
 import csv
 import json
+import os
 from pathlib import Path
 
-R = Path(r"E:\CV\work\results_v2")
-A = Path(r"E:\CV\work\audit\reproduction")
-D = Path(r"E:\CV\work\runs\detector")
+W = Path(os.environ.get("CSE437_CV", r"D:\CV")) / "work"   # project folder (was E:\CV until 2026-11-24)
+R = W / "results_v2"
+A = W / "audit" / "reproduction"
+D = W / "runs" / "detector"
 j = lambda p: json.loads(Path(p).read_text(encoding="utf-8"))
 
 rec, det, comp, lat = j(R / "recognition.json"), j(R / "detector.json"), j(R / "compliance.json"), j(R / "latency.json")
@@ -39,7 +41,7 @@ out = {
     "failures_counts": {f"{g['kind']}|{g['cause']}": g.get("count") for g in fail.get("groups", [])} if isinstance(fail, dict) else None,
     "val_tuning": {m: {"top1": v["top1"], "thr": tun["recognition"]["thresholds"][m]} for m, v in tun["recognition"]["details"].items()},
 }
-Path(r"E:\CV\work\report\build\numbers.json").write_text(json.dumps(out, indent=1, default=str))
+Path(__file__).with_name("numbers.json").write_text(json.dumps(out, indent=1, default=str))
 print(json.dumps({k: out[k] for k in ("a1", "rule_ablation", "modes_sku", "modes_gp_val", "compliance_tuned", "failures_counts")}, indent=1, default=str))
 print({m: (v["mb"], v["build_s"]) for m, v in out["recognition"].items()})
 print(out["compliance"]["full_pipeline"])

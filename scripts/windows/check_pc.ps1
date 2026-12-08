@@ -1,5 +1,5 @@
 # CSE437 P5 - report what this PC has (GPU, Python, RAM, disk, project files). Changes nothing.
-# Usage (PowerShell, from E:\CV\cse437-p5-shelf-audit):   .\scripts\windows\check_pc.ps1
+# Usage (PowerShell, from D:\CV\cse437-p5-shelf-audit):   .\scripts\windows\check_pc.ps1
 $ErrorActionPreference = 'Continue'
 $Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $CV = Split-Path -Parent $Repo
@@ -32,11 +32,11 @@ if (Test-Path $venvPy) {
 
 Write-Host "== Project files ==" -ForegroundColor Cyan
 $items = [ordered]@{
-    'trained detector (E:\CV\sku110k_yolo11s.pt)'      = (Join-Path $CV 'sku110k_yolo11s.pt')
+    'trained detector (D:\CV\sku110k_yolo11s.pt)'      = (Join-Path $CV 'sku110k_yolo11s.pt')
     'Grocery Products (Training, Testing, bb, planos)'  = (Join-Path $CV 'Grocery_products\planos')
     'SKU-110K test subset'                              = (Join-Path $CV 'SKU-110K\images')
     'local settings (configs\local.yaml)'               = (Join-Path $Repo 'configs\local.yaml')
     'validation tuning (configs\tuned.yaml)'            = (Join-Path $Repo 'configs\tuned.yaml')
-    'results folder (E:\CV\work\results)'               = (Join-Path $CV 'work\results')
+    'results folder (D:\CV\work\results)'               = (Join-Path $CV 'work\results')
 }
 foreach ($k in $items.Keys) { "  [{0}] {1}" -f ($(if (Test-Path $items[$k]) { 'x' } else { ' ' })), $k }

@@ -1,4 +1,4 @@
-# CSE437 P5 - one-time setup on the Windows PC: Python venv in E:\CV\venv, torch, libraries, local.yaml.
+# CSE437 P5 - one-time setup on the Windows PC: Python venv in <CV>\venv (D:\CV\venv), torch, libraries, local.yaml.
 # Safe to run again (it only adds what is missing).
 # Usage:   .\scripts\windows\setup.ps1            (auto: CUDA build if an NVIDIA driver is present)
 #          .\scripts\windows\setup.ps1 -Torch cpu (force the CPU build)

@@ -1,18 +1,19 @@
 """Build the two final archives (audit, 2026-11-15).
 
-* E:/CV/final_submission_outputs.zip  - shareable with the course staff: code (+ .git history), configs, splits,
+* D:/CV/final_submission_outputs.zip  - shareable with the course staff: code (+ .git history), configs, splits,
   docs, results_v2 metrics/tables/charts, trained weights, main gallery index (embeddings, no images),
   audit documents, logs.  NO dataset images or crops/copies of them.
-* E:/CV/final_private_evidence.zip    - dataset-DERIVED images needed as evidence (failure crops, annotated
+* D:/CV/final_private_evidence.zip    - dataset-DERIVED images needed as evidence (failure crops, annotated
   examples, SKU-110K prediction mosaics, viva outputs).  Academic use only; never publish.
 Writes MANIFEST.txt into each archive.  Run with -I.
 """
 import hashlib
+import os
 import time
 import zipfile
 from pathlib import Path
 
-CV = Path(r"E:\CV")
+CV = Path(os.environ.get("CSE437_CV", r"D:\CV"))           # project folder (was E:\CV until 2026-11-24)
 REPO = CV / "cse437-p5-shelf-audit"
 WORK = CV / "work"
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp"}
@@ -23,6 +24,8 @@ def dataset_derived(p: Path) -> bool:
     """Images that show dataset photos (as opposed to charts we drew), incl. the full report that embeds them."""
     s = p.as_posix()
     if "/figures_private/" in s or p.name in ("CSE437_P5_IEEE_Report.docx", "CSE437_P5_IEEE_Report.pdf"):
+        return True
+    if p.suffix.lower() in (".mp4", ".webm"):                    # the demo video shows dataset shelf photos
         return True
     if p.suffix.lower() not in IMAGE_EXT:
         return False
@@ -70,6 +73,7 @@ for f in sorted((WORK / "logs").glob("*")):
 # IEEE report: public = text + charts + public docx/pdf (Fig. 6 omitted); private = full docx/pdf + failure montage
 REP = WORK / "report"
 for f in (REP / "CSE437_P5_IEEE_Report.md", REP / "CSE437_P5_IEEE_Report.tex",
+          REP / "public" / "CSE437_P5_IEEE_Report_public.tex",
           REP / "public" / "CSE437_P5_IEEE_Report_public.docx", REP / "public" / "CSE437_P5_IEEE_Report_public.pdf"):
     public.append((f, f"report/{f.name}"))
 for f in sorted((REP / "figures").glob("*.png")):
@@ -77,8 +81,13 @@ for f in sorted((REP / "figures").glob("*.png")):
 for f in sorted((REP / "build").glob("*")):
     if f.is_file() and f.suffix in (".py", ".ps1", ".json"):
         public.append((f, f"report/build/{f.name}"))
-for f in (REP / "CSE437_P5_IEEE_Report.docx", REP / "CSE437_P5_IEEE_Report.pdf", REP / "figures_private" / "failure_cases.png"):
+for f in (REP / "CSE437_P5_IEEE_Report.docx", REP / "CSE437_P5_IEEE_Report.pdf"):
     private.append((f, f"report_full/{f.name}"))
+for f in sorted((REP / "figures_private").glob("*.png")):
+    private.append((f, f"report_full/figures_private/{f.name}"))
+# backup demo video (recorded 2026-12-07; shows dataset shelf photos -> private)
+for f in sorted((WORK / "demo_video").glob("*.mp4")) if (WORK / "demo_video").exists() else []:
+    private.append((f, f"demo_video/{f.name}"))
 # C3 training record (reconstructed from the checkpoint)
 for f in sorted((WORK / "runs" / "detector").glob("*")):
     if f.is_file():

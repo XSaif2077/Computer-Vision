@@ -1,9 +1,11 @@
 """Emit the IEEE report as Markdown, LaTeX (IEEEtran) and Word from report_content.py.
-Outputs (E:/CV/work/report/):
-  CSE437_P5_IEEE_Report.md / .tex / .docx         full report (Fig. 6 = genuine failure images, private)
-  public/CSE437_P5_IEEE_Report_public.docx       same report, Fig. 6 replaced by a note (no dataset-derived images)
-Run with the tool venv (python-docx):  <toolvenv>\\Scripts\\python.exe build_report.py
+Outputs (folder CSE437_REPORT_DIR, default D:/CV/work/report/):
+  CSE437_P5_IEEE_Report.md / .tex / .docx          full report (figures with dataset images are private)
+  public/CSE437_P5_IEEE_Report_public.tex / .docx  same report, private figures replaced by a note
+The PDFs are compiled from the .tex files with pdflatex and IEEEtran.cls (see README, "Report").
+Needs python-docx:  python build_report.py
 """
+import os
 import re
 import sys
 from pathlib import Path
@@ -19,7 +21,7 @@ from docx.shared import Inches, Pt, RGBColor
 sys.path.insert(0, str(Path(__file__).parent))
 import report_content as C  # noqa: E402
 
-REP = Path(r"E:\CV\work\report")
+REP = Path(os.environ.get("CSE437_REPORT_DIR", r"D:\CV\work\report"))
 FIG, PRIV = REP / "figures", REP / "figures_private"
 STEM = "CSE437_P5_IEEE_Report"
 ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
@@ -65,9 +67,11 @@ def build_md():
                     "|" + "---|" * len(head)] + ["| " + " | ".join(r) + " |" for r in rows] + [""]
         elif b[0] == "fig":
             fig += 1
-            _, name, cap, _w, _wide, private = b
+            name, cap, private = b[1], b[2], b[5]
             rel = ("figures_private/" if private else "figures/") + name
             out += [f"![Fig. {fig}]({rel})", "", f"*Fig. {fig}. {cap}*", ""]
+        elif b[0] == "appendix":
+            out += [f"## Appendix A: {b[1]}", ""]
     out += ["## References", ""] + [f"[{i}] {r}" for i, r in enumerate(C.REFERENCES, 1)]
     (REP / f"{STEM}.md").write_text("\n".join(out) + "\n", encoding="utf-8")
 
@@ -95,13 +99,15 @@ def tex_inline(text):
     return s.replace('"', "''")
 
 
-def build_tex():
+def build_tex(public: bool = False):
     L = [r"\documentclass[conference]{IEEEtran}", r"\usepackage{graphicx}", r"\usepackage{amsmath}",
          r"\usepackage[hidelinks]{hyperref}", r"\usepackage{booktabs}", r"\usepackage{array}",
-         r"\graphicspath{{figures/}{figures_private/}}", r"\begin{document}",
+         (r"\graphicspath{{figures/}{../figures/}}" if public else r"\graphicspath{{figures/}{figures_private/}}"),
+         r"\begin{document}",
          r"\title{" + C.TITLE + "}", r"\author{"]
     L.append(r" \and ".join(r"\IEEEauthorblockN{%s}\IEEEauthorblockA{%s\\%s}" % (tex_escape(a), d, u)
                              for a, d, u in C.AUTHORS) + "}")
+    fig = 0
     L += [r"\maketitle", r"\begin{abstract}", tex_inline(C.ABSTRACT), r"\end{abstract}",
           r"\begin{IEEEkeywords}", tex_escape(C.KEYWORDS), r"\end{IEEEkeywords}", ""]
     for b in C.BODY:
@@ -115,25 +121,38 @@ def build_tex():
             L += [r"\begin{equation}", b[2], r"\end{equation}"]
         elif b[0] == "table":
             _, cap, head, rows, widths, label = b
-            spec = "".join(r">{\raggedright\arraybackslash}p{%.2f\columnwidth}" % (w * 0.92) for w in widths)
+            spec = "".join(r">{\raggedright\arraybackslash}p{\dimexpr %.3f\columnwidth-2\tabcolsep\relax}" % w
+                           for w in widths)
             L += [r"\begin{table}[!t]", r"\centering", r"\caption{%s}" % tex_escape(cap), r"\label{%s}" % label,
                   r"\footnotesize", r"\begin{tabular}{%s}" % spec, r"\toprule",
                   " & ".join(r"\textbf{%s}" % tex_escape(h) for h in head) + r" \\", r"\midrule"]
             L += [" & ".join(tex_escape(c) for c in r) + r" \\" for r in rows]
             L += [r"\bottomrule", r"\end{tabular}", r"\end{table}", ""]
         elif b[0] == "fig":
-            _, name, cap, width, wide, private = b
+            fig += 1
+            name, cap, width, wide, private = b[1:6]
             env = "figure*" if wide else "figure"
-            w = r"\textwidth" if wide else r"\columnwidth"
-            L += [r"\begin{%s}[!t]" % env, r"\centering", r"\includegraphics[width=%s]{%s}" % (w, name),
-                  r"\caption{%s}" % tex_inline(cap), r"\end{%s}" % env, ""]
+            w = (r"%.3f\textwidth" % min(1.0, width / 7.16)) if wide else r"\columnwidth"   # IEEEtran text: 7.16 in
+            if private and public:
+                note = (b[6] if len(b) > 6 else "Fig. {n} is omitted from this public copy.").format(n=fig)
+                L += [r"\begin{%s}[!t]" % env, r"\centering", r"\fbox{\parbox{0.9%s}{\footnotesize\emph{%s}}}"
+                      % (r"\textwidth" if wide else r"\columnwidth", tex_inline(note)),
+                      r"\caption{%s}" % tex_inline(cap), r"\end{%s}" % env, ""]
+            else:
+                L += [r"\begin{%s}[!t]" % env, r"\centering", r"\includegraphics[width=%s]{%s}" % (w, name),
+                      r"\caption{%s}" % tex_inline(cap), r"\end{%s}" % env, ""]
+        elif b[0] == "appendix":
+            L += [r"\appendices", r"\section{%s}" % tex_escape(b[1])]
     L += [r"\begin{thebibliography}{99}"]
     for i, r in enumerate(C.REFERENCES, 1):
         r2 = tex_inline(r)
         r2 = re.sub(r"(https?://\S+)", lambda m: r"\url{" + m.group(1).replace(r"\_", "_") + "}", r2)
         L += [r"\bibitem{ref%d} %s" % (i, r2)]
     L += [r"\end{thebibliography}", r"\end{document}"]
-    (REP / f"{STEM}.tex").write_text("\n".join(L) + "\n", encoding="utf-8")
+    out = (REP / "public" / f"{STEM}_public.tex") if public else (REP / f"{STEM}.tex")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(L) + "\n", encoding="utf-8")
+    return out
 
 
 # =============================================================== Word
@@ -235,6 +254,8 @@ def build_docx(public: bool):
             p.add_run().add_break(); r = run(p, cap.upper(), "", 7); r.font.small_caps = True
             table = doc.add_table(rows=1 + len(rows), cols=len(head)); table.alignment = WD_TABLE_ALIGNMENT.CENTER
             table.autofit = False; borders(table)
+            for j, wj in enumerate(widths):                # grid widths too, so LibreOffice / Google Docs agree with Word
+                table.columns[j].width = Inches(col_w * wj)
             for i, row in enumerate([head] + rows):
                 for j, val in enumerate(row):
                     cell = table.cell(i, j); cell.width = Inches(col_w * widths[j])
@@ -246,17 +267,19 @@ def build_docx(public: bool):
                     if val in ("MISS", "not measured on T4"):
                         rr.bold = True
             para(doc, "", 4, after=2)
+        elif kind == "appendix":
+            p = para(doc, "", 10, WD_ALIGN_PARAGRAPH.CENTER, 0, 3); p.paragraph_format.space_before = Pt(6)
+            p.paragraph_format.keep_with_next = True
+            r = run(p, f"APPENDIX A. {b[1].upper()}", "", 10); r.font.small_caps = True
         elif kind == "fig":
             fig += 1
-            _, name, cap, width, wide, private = b
+            name, cap, width, wide, private = b[1:6]
             if wide:
                 s1 = doc.add_section(WD_SECTION.CONTINUOUS); set_cols(s1, 1)
             p = para(doc, "", 10, WD_ALIGN_PARAGRAPH.CENTER, 0, 1); p.paragraph_format.keep_with_next = True
             if private and public:
-                run(p, f"[Fig. {fig} is omitted from this public copy: it shows genuine failure-case crops derived from "
-                       "the Grocery Products / GP-180 images (academic use only). The full report with this figure is "
-                       "provided privately (final_private_evidence.zip); the images are in "
-                       "results_v2/failures/.]", "i", 8.5)
+                note = (b[6] if len(b) > 6 else "Fig. {n} is omitted from this public copy.").format(n=fig)
+                run(p, f"[{note}]", "i", 8.5)
             else:
                 p.add_run().add_picture(str(fig_path(name, private)), width=Inches(width if wide else col_w))
             cp = para(doc, "", 8, WD_ALIGN_PARAGRAPH.JUSTIFY if wide else WD_ALIGN_PARAGRAPH.LEFT, 0, 5)
@@ -275,6 +298,7 @@ def build_docx(public: bool):
 
 
 if __name__ == "__main__":
-    build_md(); build_tex()
+    build_md()
+    print(build_tex(False)); print(build_tex(True))
     print(build_docx(False)); print(build_docx(True))
-    print(REP / f"{STEM}.md"); print(REP / f"{STEM}.tex")
+    print(REP / f"{STEM}.md")

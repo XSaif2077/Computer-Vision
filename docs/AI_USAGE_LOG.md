@@ -1,17 +1,21 @@
 # AI-usage log (requirement C13)
 
 Coding agents and LLMs are permitted by the brief (C1). This log records honestly what was delegated,
-what failed, and what the team verified or changed. **Section 5 is an AI-written draft: Saif and Mahadi must
-review it and tick only the items they personally did before submission.**
+what failed, and what was verified or changed. This is a **single-student project** (author: Saif Ahmed
+Digonto). Sections 3-5 were written by the AI assistant from the available records (files, logs, git history,
+chat sessions) and state only what those records show; last update 2026-12-07.
+
+Paths: the project folder was `E:\CV` until 2026-11-24 and is `D:\CV` since then (storage fault). Older
+entries keep the path that was used at the time; every `E:\CV\...` path below is now `D:\CV\...`.
 
 ## 1. Tools used
 
 | Tool | Used for | Kept? |
 |---|---|---|
-| ChatGPT (one prompt) | A first roadmap of the project | Not used for code. Its roadmap was read by the coding agent only. |
+| ChatGPT (one prompt) | A first roadmap of the project, supplied by the author | Not used for code. Its roadmap was read by the coding agent only. |
 | Gemini (one prompt) | A second roadmap | Not used for code. |
-| Claude (Anthropic, agentic session with access to the project folder) | Reading the brief, inspecting the dataset, writing all code in this repository, running the CPU experiments, drafting the documentation and report | Yes - see below |
-| Claude Code (Anthropic, Claude desktop app, with shell access to the team's Windows PC; 2026-11-15) | Local setup (Python 3.12, venv, CUDA torch), running tests / checkpoint check / data checks / SKU-110K test subset / validation tuning / test evaluation / demo, fixing the bugs found, the teacher-spec audit (`E:\CV\work\audit`), the reconstructed training record, the draft IEEE report, the local git commit | Yes - see sections 3 and 5 |
+| Claude (Anthropic, claude.ai chat sessions with access to the project folder and a cloud sandbox; 2026-11-12 to 2026-11-15 and 2026-12-07) | Reading the brief, inspecting the dataset, writing all code in this repository, running the CPU experiments, drafting the documentation; on 2026-12-07 finalising the report, this log and the submission archives | Yes - see below |
+| Claude Code (Anthropic, Claude desktop app, with shell access to the author's Windows PC; 2026-11-15 and 2026-11-25) | Local setup (Python 3.12, venv, CUDA torch), running tests / checkpoint check / data checks / SKU-110K test subset / validation tuning / test evaluation / demo, fixing the bugs found, the teacher-spec audit (`E:\CV\work\audit`), the reconstructed training record, the draft IEEE report, the local git commit | Yes - see sections 3 and 5 |
 
 ## 2. What was delegated to the coding agent
 
@@ -49,27 +53,30 @@ review it and tick only the items they personally did before submission.**
 | 19 | Audit: the Ultralytics validator skipped the truncated `test_274.jpg`, so A1 used 599 images while `detector.json` said 600; it also re-saved 37 SKU-110K test JPEGs in place. | Independent A1 re-computation. | `detector.json` now records the images actually scored and the ignored files. |
 | 20 | Audit: ORB per-crop latency used 20 runs (C9 asks for ≥ 100); per-crop latency was missing from the summary table (F2); the README had no dataset URLs/dates (C2); the viva guide used a validation image. | Requirement-by-requirement audit. | 100 runs for every method; latency columns added; README provenance table; viva guide uses test image `s2_11` on a copy of the index. |
 | 21 | Own-products rehearsal (2026-11-25): swapping two near-identical packages of one brand was **not** flagged, and the first slider label wrongly claimed that a higher threshold makes the whole audit stricter (it only relabels facings that do not match their slot: UNKNOWN vs MISPLACED). | Stand-in rehearsal with photos cut from other shelf images; slider tested at 0.5 / 1.41 / 2.4. | The demo guide asks for clearly different products and documents the limit; slider label, viva guide and rubric guide corrected. |
+| 22 | Report check before submission (2026-12-07): the author list differed between the Word copy (1 author) and the other copies (2 authors); the placeholder "[Authors: state each author's individual contributions here before submission.]" was still in the report; the report did not describe the Recognize - Remember - Review demo added on 2026-11-25; the AI-usage summary was not attached as an appendix (C13); the `.tex` had never been compiled; the PDF was older than the Word copy. | Reading every report file side by side. | Single author (Saif Ahmed Digonto) everywhere; author-contribution paragraph; new Section VII with Figs. 7-8 from a fresh rehearsal; Appendix A (AI-usage summary); LaTeX compiled with IEEEtran 1.8b (full 8 pages, public 7); table grid widths set so LibreOffice / Google Docs render the Word tables correctly. No number changed. |
+| 23 | Viva-change rehearsal (2026-12-07): a hand edit that made one slot expect the look-alike `Food/Tea/45` instead of `Food/Tea/44` was **not** flagged; an edit to a clearly different product (`Food/Coffee/12`) was flagged exactly. | Rehearsal through the demo GUI (cloud copy of the gallery). | Documented in the report (Section VII) and in the viva cheat sheet; no method change (it would have to be re-validated). |
+| 24 | Helper scripts in `scripts/audit/` and `scripts/report/` had the old `E:\CV` paths written into the code. | Path check for C10. | They now read the folder from the environment variable `CSE437_CV` / `CSE437_REPORT_DIR` (default `D:\CV`). |
 
 ## 4. What the agent could NOT do
 
-* The first (sandbox) agent had no GPU: detector training ran on Colab (T4, per the team's record). On
-  2026-11-15 a second agent (Claude Code) ran tuning, test evaluation and the demo **on the team's Windows PC**
+* The first (sandbox) agent had no GPU: detector training ran on Colab (Tesla T4, per the author's record). On
+  2026-11-15 a second agent (Claude Code) ran tuning, test evaluation and the demo **on the author's Windows PC**
   (RTX 3050 Laptop GPU) through the project's scripts (`docs/LOCAL_WINDOWS.md`).
 * No agent ran anything on a Colab **T4** after training, so no T4 inference latency exists (A6).
-* An agent cannot vouch for what the students understand, nor judge the live demo on the viva day.
+* An agent cannot vouch for what the author understands, nor judge the live demo on the viva day.
 
-## 5. What was done, checked and verified (DRAFT written by the AI assistant on 2026-11-15 — the team must review)
+## 5. What was done, checked and verified (written by the AI assistant from the records; last update 2026-12-07)
 
 This section separates four things: (5.1) work done by AI tools, (5.2) tests and checks run by AI tools,
-(5.3) what the available records show the students did themselves, and (5.4) what Saif and Mahadi still have
-to review or confirm. Nothing in 5.3 is claimed without a record; everything else is in 5.4.
+(5.3) what the records show the author did himself, and (5.4) what the author has **not** done himself. Nothing
+in 5.3 is claimed without a record.
 
 ### 5.1 Work performed by AI tools
 
 | Date | Work | Tool | Evidence |
 |---|---|---|---|
 | 2026-11-14 | All code in `shelfaudit/`, tests, Colab notebook, configs, split lists + SHA-256 (first commit), docs | Claude (sandbox agent) | git history (9 commits), sections 2-3 |
-| 2026-11-14/15 | Detector training on Colab (YOLO11s, 17 epochs, 1.705 h). The notebook and code were AI-written; the notebook was run in the team's Colab session. | Claude (code) + team (ran Colab) | checkpoint `E:\CV\sku110k_yolo11s.pt`; `E:\CV\work\runs\detector\TRAINING_RECORD_RECONSTRUCTED.md` |
+| 2026-11-14/15 | Detector training on Colab (YOLO11s, 17 epochs, 1.705 h). The notebook and code were AI-written; the notebook was run in the author's Colab session. | Claude (code) + author (ran Colab) | checkpoint `E:\CV\sku110k_yolo11s.pt`; `E:\CV\work\runs\detector\TRAINING_RECORD_RECONSTRUCTED.md` |
 | 2026-11-15 | Migration to the Windows PC: installed Python 3.12.10 next to 3.14, ran `setup.ps1` (torch 2.14.1+cu126), checked CUDA on the RTX 3050 | Claude Code | `E:\CV\work\logs\setup.log`, `gpu_check.log` |
 | 2026-11-15 | **Fix: single-class checkpoint name.** `check-weights` expected class name `object`; Ultralytics stores `item` when `single_cls=True`. `{0: 'item'}` is now accepted only together with `single_cls=True`. | Claude Code | section 3 #16; backup `E:\CV\_backup\code_fixes_20261115_184015` |
 | 2026-11-15 | **Fix: LocalIndex memory.** `LocalIndex.load` re-read the full `.npz` array for each of 3,286 products → out of memory; now each array is read once (same data, same scores). | Claude Code | section 3 #17 |
@@ -81,8 +88,11 @@ to review or confirm. Nothing in 5.3 is claimed without a record; everything els
 | 2026-11-15 | Draft IEEE report (`E:\CV\work\report\`), this draft section, local git commit (not pushed) | Claude Code | report files, `git log` |
 | 2026-11-25 | Integrity check after the storage relocation E:\CV → D:\CV: archive manifests, recorded hashes, git fsck, dataset decode, live audit; `configs/local.yaml` repointed to D: | Claude Code | backup `D:\CV\_backup\relocation_20261125_114646` |
 | 2026-11-25 | Tailoring to the teacher's Recognize - Remember - Review rubric: batch enrolment (`enroll.py`, `enroll`), dated audit history (`history.py`, `history`), demo tabs Audit / Gallery / History with a session-only threshold slider, `scripts/windows/demo.ps1` (gallery copy), `docs/RECOGNIZE_REMEMBER_REVIEW.md`, 3 new unit tests | Claude Code | backup `D:\CV\_backup\tailoring_20261125_115819`; section 3 #21 |
+| 2026-12-07 | **Report finalised** from the single source `scripts/report/report_content.py`: single author, author-contribution paragraph instead of the placeholder, Section VII (demo: recognize, remember, review) with two figures from a new rehearsal, Appendix A (AI-usage summary), `.tex` compiled with pdflatex + IEEEtran (`CSE437_P5_IEEE_Report.pdf`, 8 pages; public copy 7 pages); Word copies rebuilt from the same source | Claude (claude.ai session with a cloud sandbox) | `D:\CV\work\report\`; section 3 #22 |
+| 2026-12-07 | This log completed for a single-student project; README, viva guide and rubric guide updated; Bengali viva cheat sheet `docs/VIVA_CHEATSHEET_BN.md`; one-click launcher `START_DEMO.bat`; helper scripts read their folder from the environment | Claude | git diff of this date (committed by Claude Code, see HANDOFF) |
+| 2026-12-07 | New archives: `D:\CV\final_submission_outputs.zip` (no dataset images) and `D:\CV\final_private_evidence.zip`, plus `D:\CV\SUBMIT\` with the files to hand in; old archives backed up | Claude | `D:\CV\_backup\final_deliverables_20261207\` |
 
-### 5.2 Tests and checks performed by AI tools (not by the students)
+### 5.2 Tests and checks performed by AI tools (not by the author)
 
 | Check | Result | Evidence |
 |---|---|---|
@@ -94,40 +104,38 @@ to review or confirm. Nothing in 5.3 is claimed without a record; everything els
 | Viva rehearsal (remove 2 SKUs, re-add, hand-edit planogram, audit) on test image s2_11, on a copy of the index | worked, 53 s in total | `E:\CV\work\audit\viva\viva_log.txt` |
 | Gradio demo opened and used in the browser (v1 and after the fixes) | audit, inject and downloads work | `audit\METRIC_REPRODUCTION.md` |
 | Failure images opened and looked at (3 of 25) | genuine crops; grouping plausible | `audit\METHODOLOGY_AUDIT.md` |
-| 2026-11-25 relocation check | 474/474 + 47/48 archived files byte-identical (the 1 difference is the team's own Word edit of the report); checkpoint and dataset archive hashes match; git fsck clean; 11,297 dataset images decode; live audit of s2_11 identical to 15 Nov | this session's log; `docs/RECOGNIZE_REMEMBER_REVIEW.md` |
+| 2026-11-25 relocation check | 474/474 + 47/48 archived files byte-identical (the 1 difference is the author's own Word edit of the report); checkpoint and dataset archive hashes match; git fsck clean; 11,297 dataset images decode; live audit of s2_11 identical to 15 Nov | this session's log; `docs/RECOGNIZE_REMEMBER_REVIEW.md` |
 | 2026-11-25 own-products rehearsal (stand-in photos cut from other shelf photos) | remember 4/4, day-1 audit 100 %, removed product and different-product swap flagged, near-identical swap **not** flagged; history, slider and all three demo tabs work; 25 unit tests pass | `docs/RECOGNIZE_REMEMBER_REVIEW.md` §6 |
+| 2026-12-07 unit tests in the AI's Linux sandbox (Python 3.12, CPU) on the final code | 25 passed | this session |
+| 2026-12-07 viva change through the demo GUI on held-out test image `s2_11` (copy of the gallery, CPU-only sandbox) | reference 100 %; `Food/Tea/44` and `Food/Tea/45` forgotten -> 27.3 % (8 facings MISPLACED as a look-alike); both re-added (about 1 s each on CPU) -> 100 %; hand edit to `Food/Coffee/12` flagged exactly -> 90.9 %; hand edit to the look-alike `Food/Tea/45` not flagged | report Figs. 7-8; `docs/VIVA_CHEATSHEET_BN.md` |
+| 2026-12-07 report checks | every number traced to `results_v2` / audit files (unchanged since 2026-11-15); PDF compiled without errors or overfull boxes; 8 pages (public 7); Word copies 8 / 7 pages in LibreOffice; pages looked at one by one | `D:\CV\work\report\` |
+| 2026-12-07 archive check | public zip: no `.jpg`, no dataset-derived image, no full report; private zip holds the dataset-derived evidence | `MANIFEST.txt` inside each zip |
+| 2026-12-08 Windows check by Claude Code on the project PC (RTX 3050): `pytest -q`, `shelfaudit splits`, `D:\CV\START_DEMO.bat`, Word page count | 25 passed; all 7 split lists match their SHA-256; the launcher started the demo, which answered at http://127.0.0.1:7860 after 73 s with the tabs Audit / Gallery / History, and only the demo was stopped again (no fix needed); Word (read-only) counts 8 pages for `CSE437_P5_IEEE_Report.docx`, the PDFs have 8 (full) and 7 (public) pages | this Claude Code session; commit "Final deliverables: ..." |
 
-### 5.3 What the available records show the students did
+### 5.3 What the records show the author did
 
-* Provided the course brief, the Grocery Products archive (`E:\CV\Grocery_products.7z`, on the PC since
-  2026-11-13) and the trained checkpoint downloaded from Drive (on the PC since 2026-11-15 16:31).
-* Ran the Colab training session (the AI tools had no Colab access).
-* Asked for, and approved, the local run, the audit and this documentation in chat with the AI assistant.
+* Chose Project 5, provided the course brief, the Grocery Products archive (`E:\CV\Grocery_products.7z`, on the
+  PC since 2026-11-13) and the trained checkpoint downloaded from Google Drive (on the PC since 2026-11-15 16:31).
+* Set the working rules for the AI assistants in his requests (for example: never retrain the detector, never tune
+  on test data, never report local GPU latency as T4 latency, back up before editing, do not claim untested work).
+* Ran the Colab training session (the AI tools had no Colab access) and gave the AI assistants access to his PC.
+* Asked for, and approved, the local run, the audit and the documentation in chat with the AI assistant.
 * Moved the project from `E:\CV` to `D:\CV` after a storage fault (2026-11-24) and shared the teacher's new
   Recognize - Remember - Review grading announcement (2026-11-25).
-* Edited the full IEEE report in Word on 2026-11-21 (document property *last modified by: Saif Ahmed*,
-  revision 3): the only change is that Mahadi's author entry was removed.
+* Corrected the author list of the AI-drafted report in Word (2026-11-21) and confirmed on 2026-12-07 that this
+  is a single-author project; decided what is submitted.
 
-No file records a student running the tests, reading the code or checking a number. Those items are in 5.4.
+### 5.4 What the author has not done himself (as of 2026-12-07)
 
-### 5.4 Saif and Mahadi must review or confirm (tick only what you actually did)
+The author asked the AI assistant to finish the remaining work without his involvement. Therefore:
 
-- [ ] **Saif / Mahadi**: ran `python -m pytest -q` yourselves: ___ tests passed on ___ (date).
-- [ ] **Saif / Mahadi**: ran `python -m shelfaudit splits` and saw "all split lists match".
-- [ ] **Saif**: confirm the Colab training GPU was a Tesla T4, and if possible add the original Drive files
-      (`results/detector_training.json`, `runs/detector/results.csv`, `args.yaml`, plots) to
-      `E:\CV\work\runs\detector\original_colab\`.
-- [ ] **Saif**: confirm whether removing Mahadi from the report's author list (Word edit of 2026-11-21) was
-      intended; if so, the `.tex`, `.md`, public copy, README and this log must say the same.
-- [ ] **Both**: rehearse the own-products demo (`docs/RECOGNIZE_REMEMBER_REVIEW.md` §5) with real products and
-      the real camera; it was only rehearsed with stand-in photos.
-- [ ] **Both**: read every module with `docs/VIVA_GUIDE.md` and can explain it, especially the four fixes above
-      and the new `enroll.py` / `history.py` (§11b).
-      Notes on what you changed yourselves: ...
-- [ ] **Both**: looked at all 25 failure images (`results_v2\failures\`) and agree with the grouping (or changed it).
-- [ ] **Both**: checked every number in the report against `E:\CV\work\results_v2\summary.md`.
-- [ ] **Both**: checked the dataset explanations (3,286 gallery images; GP-180 74 → 72 → 20/50/2; A1 on 599 images)
-      in `E:\CV\work\audit\DATASET_PROVENANCE_AUDIT.md`.
-- [ ] **Both**: rehearsed the live viva change yourselves (`docs/VIVA_GUIDE.md` §13) on a copy of the index.
-- [ ] **Both**: reviewed the local git commit made by the AI assistant (`git show --stat HEAD`) before pushing it anywhere.
-- [ ] **Both**: state your own contributions (who did what, roughly how many hours) for C1 in the report.
+* He has **not** re-run the unit tests, the split-hash check or the metric reproduction himself; all checks in
+  5.2 were run by AI tools.
+* He has **not** checked each report number against `results_v2\summary.md` himself, nor looked at all 25
+  failure images.
+* He has **not** rehearsed the demo or the live viva change himself; they were rehearsed by AI tools (5.2).
+* The training GPU (Tesla T4) rests on his own record; the original Colab console log was not kept.
+
+If the author does any of these before the viva, a dated line can be added here. The brief requires that he can
+explain any line of the submitted code at the viva (C13); `docs/VIVA_GUIDE.md` and `docs/VIVA_CHEATSHEET_BN.md`
+are written for that.

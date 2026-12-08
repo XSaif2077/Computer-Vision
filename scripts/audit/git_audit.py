@@ -2,17 +2,18 @@
 Walks the commit chain of refs/heads/main, prints commit dates, and checks whether each split file of the
 FIRST commit is byte-identical to the file on disk today (and when splits/ last changed).
 Supports loose objects and pack files (v2 index; OFS/REF delta).
-  E:\\CV\\venv\\Scripts\\python.exe -I E:\\CV\\work\\audit\\scripts\\git_audit.py
+  D:\\CV\\venv\\Scripts\\python.exe -I D:\\CV\\work\\audit\\scripts\\git_audit.py
 """
 import datetime as dt
 import hashlib
 import json
+import os
 import struct
 import sys
 import zlib
 from pathlib import Path
 
-REPO = Path(r"E:\CV\cse437-p5-shelf-audit")
+REPO = Path(os.environ.get("CSE437_CV", r"D:\CV")) / "cse437-p5-shelf-audit"   # was E:\CV until 2026-11-24
 GIT = REPO / ".git"
 
 

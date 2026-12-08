@@ -1,7 +1,9 @@
 # Finishing the project on the Windows PC (no Colab)
 
+> Paths updated on 2026-12-07: the project moved from `E:\CV` to `D:\CV` on 2026-11-24 (storage fault). Everything below was first done on `E:\CV` on 2026-11-15. To start the demo, double-click `D:\CV\START_DEMO.bat`.
+
 The detector was trained on a Colab T4 (YOLO11s, 17 epochs, 1.706 h, **validation** mAP@0.5 = 0.937).
-It is **not retrained**. Everything below runs on the PC in `E:\CV`.
+It is **not retrained**. Everything below runs on the PC in `D:\CV`.
 
 ## 1. What is reused, what is recomputed, and why
 
@@ -27,24 +29,24 @@ Safeguards in the code:
 
 ## 2. Files to download first (manually, in the browser)
 
-1. **Drive 1** `MyDrive/cse437_p5/sku110k_yolo11s.pt` -> `E:\CV\sku110k_yolo11s.pt` (about 19 MB).
-2. **Drive 1** `MyDrive/cse437_p5/results/detector_training.json` -> `E:\CV\work\results\detector_training.json` (optional).
+1. **Drive 1** `MyDrive/cse437_p5/sku110k_yolo11s.pt` -> `D:\CV\sku110k_yolo11s.pt` (about 19 MB).
+2. **Drive 1** `MyDrive/cse437_p5/results/detector_training.json` -> `D:\CV\work\results\detector_training.json` (optional).
 3. **Drive 1** `MyDrive/cse437_p5/runs/detector/` (the `.csv`, `.png`, `.yaml` files; skip `weights/`) ->
-   `E:\CV\work\runs\detector\` (training curves for the report).
+   `D:\CV\work\runs\detector\` (training curves for the report).
 4. **Drive 2** (optional) `MyDrive/cse437_p5/` without the big uploads (`gp_*.tar`, the code `.zip`) ->
-   unzip so that you get `E:\CV\drive2\cse437_p5\` with `artifacts\`, `results\`, `tuned.yaml` inside.
+   unzip so that you get `D:\CV\drive2\cse437_p5\` with `artifacts\`, `results\`, `tuned.yaml` inside.
    If Drive 2 also has a `sku110k_yolo11s.pt`, do **not** replace the Drive 1 file; compare it with
-   `python -m shelfaudit check-weights --weights E:\CV\drive2\cse437_p5\sku110k_yolo11s.pt`.
+   `python -m shelfaudit check-weights --weights D:\CV\drive2\cse437_p5\sku110k_yolo11s.pt`.
 
 ## 3. Commands, in order (PowerShell)
 
 ```powershell
-cd E:\CV\cse437-p5-shelf-audit
+cd D:\CV\cse437-p5-shelf-audit
 Set-ExecutionPolicy -Scope Process Bypass        # allows the project scripts in this window only
 .\scripts\windows\check_pc.ps1                   # GPU / Python / RAM / disk / files (changes nothing)
-.\scripts\windows\setup.ps1                      # venv E:\CV\venv, torch 2.14.1 (CUDA 12.6 or CPU), libraries, local.yaml
+.\scripts\windows\setup.ps1                      # venv D:\CV\venv, torch 2.14.1 (CUDA 12.6 or CPU), libraries, local.yaml
 .\scripts\windows\run_local.ps1                  # tests, weights, data, sku110k, tune, evaluate, report, pack
-#   with Drive-2 work:  .\scripts\windows\run_local.ps1 -AdoptFrom "E:\CV\drive2\cse437_p5"
+#   with Drive-2 work:  .\scripts\windows\run_local.ps1 -AdoptFrom "D:\CV\drive2\cse437_p5"
 .\scripts\windows\run_local.ps1 -Steps demo      # live demo, open http://127.0.0.1:7860 (Ctrl+C to stop)
 ```
 
@@ -53,20 +55,20 @@ Python 3.12 (64-bit, python.org installer, "Add python.exe to PATH") must be ins
 The same steps without the scripts (if a script misbehaves):
 
 ```powershell
-cd E:\CV\cse437-p5-shelf-audit
+cd D:\CV\cse437-p5-shelf-audit
 $env:PYTHONUTF8 = "1"
-$py = "E:\CV\venv\Scripts\python.exe"
+$py = "D:\CV\venv\Scripts\python.exe"
 & $py -m pytest -q
 & $py -m shelfaudit check-weights
 & $py -m shelfaudit prepare
 & $py -m shelfaudit splits
 & $py -m shelfaudit prepare-sku110k --test-only
-& $py -m shelfaudit adopt --from "E:\CV\drive2\cse437_p5"     # optional
+& $py -m shelfaudit adopt --from "D:\CV\drive2\cse437_p5"     # optional
 & $py -m shelfaudit tune
-Copy-Item configs\tuned.yaml E:\CV\work\tuned.yaml -Force
+Copy-Item configs\tuned.yaml D:\CV\work\tuned.yaml -Force
 & $py -m shelfaudit evaluate --skip-done
-Get-Content E:\CV\work\results\summary.md
-& $py -m shelfaudit pack --out E:\CV\local_outputs.zip --with-weights
+Get-Content D:\CV\work\results\summary.md
+& $py -m shelfaudit pack --out D:\CV\local_outputs.zip --with-weights
 & $py -m shelfaudit demo
 ```
 
@@ -85,13 +87,13 @@ slow CPU part; the CPU latency stage alone is 100 pipeline runs).
 * **CUDA error / no GPU**: `.\scripts\windows\setup.ps1 -Torch cpu`, then run again (slower; all numbers
   stay valid; A6 is reported as CPU, not T4).
 * **"results ... of a DIFFERENT detector or tuning"**: the results folder holds older numbers. Use a new
-  folder: `--set paths.results_dir=E:/CV/work/results_v2` - never delete or overwrite the old one.
+  folder: `--set paths.results_dir=D:/CV/work/results_v2` - never delete or overwrite the old one.
 * **Code update from the assistant**: only code is replaced; `configs\local.yaml`, `configs\tuned.yaml`
-  and everything in `E:\CV\work` stay (a copy of `tuned.yaml` is also kept in `E:\CV\work`).
+  and everything in `D:\CV\work` stay (a copy of `tuned.yaml` is also kept in `D:\CV\work`).
 * **Redo tuning on purpose**: `python -m shelfaudit tune --force` (then evaluate into a new results folder).
 
 ## 5. Outputs
 
-`E:\CV\work\results\` - `summary.md` (A1-A6), `*.json`, `figures\*.png`, `failures\`, `examples\`,
-`detector_checkpoint.json`, `adoption.json`, `latency.json` (exact hardware). `E:\CV\local_outputs.zip`
+`D:\CV\work\results\` - `summary.md` (A1-A6), `*.json`, `figures\*.png`, `failures\`, `examples\`,
+`detector_checkpoint.json`, `adoption.json`, `latency.json` (exact hardware). `D:\CV\local_outputs.zip`
 bundles results, `tuned.yaml`, the main gallery index and the weights.

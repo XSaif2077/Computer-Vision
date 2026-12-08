@@ -8,7 +8,7 @@
 \begin{document}
 \title{Retail Shelf Planogram Compliance with Open-Set SKU Recognition}
 \author{
-\IEEEauthorblockN{Saif Ahmed Digonto}\IEEEauthorblockA{Department of Computer Science and Engineering\\Daffodil International University} \and \IEEEauthorblockN{Mahadi}\IEEEauthorblockA{Department of Computer Science and Engineering\\Daffodil International University}}
+\IEEEauthorblockN{Saif Ahmed Digonto}\IEEEauthorblockA{Department of Computer Science and Engineering\\Daffodil International University, Dhaka, Bangladesh}}
 \maketitle
 \begin{abstract}
 Supermarkets audit shelves against planograms, while catalogues change every week. We present a shelf-audit system that detects every product facing with a class-agnostic YOLO11s detector fine-tuned on SKU-110K (17 epochs, 1.705 GPU-hours), identifies each facing by retrieval against a gallery holding one studio image per product (DINOv2 and CLIP embeddings plus a classical colour check, with k-nearest-neighbour search), rejects products that are not in the gallery with a validation-tuned margin threshold, and aligns detected shelf rows with the planogram by Needleman-Wunsch sequence alignment. New products are added with one indexing command and no retraining. On fixed test splits chosen before any tuning, the detector reaches mAP@0.5 = 0.937 on 599 readable SKU-110K test images and 97.1 \% proposal recall on 50 GP-180 test images; retrieval reaches 80.5 \% top-1 and 97.0 \% top-5 accuracy on 658 ground-truth crops; and the full pipeline detects 82.1 \% of 504 injected planogram violations with 8.2 \% false alarms. Open-set rejection misses its target: 40.3 \% of unknown-product crops are rejected (target 70 \%) at a 4.4 percentage-point loss of known-product accuracy. A full audit takes 0.54 s (p95) on an RTX 3050 Laptop GPU and 3.11 s on a laptop CPU; latency on the reference Colab T4 GPU was not measured.
@@ -22,11 +22,11 @@ Supermarket chains and FMCG distributors pay for shelf space and check that it i
 
 Given a shelf image and its planogram, our system (i) detects every product facing, (ii) identifies each facing using a gallery that contains \textbf{one studio image per product}, or labels it unknown, and (iii) reports per-slot compliance. It satisfies the seven functional requirements of the course brief (F1-F7) with one trained network only, a class-agnostic detector; recognition is pure retrieval with frozen backbones, and adding a product is one command. We report all six acceptance criteria (A1-A6) on fixed test splits, including the two that we did not meet or could not measure, and we document every deviation of the available data from the brief.
 
-\textbf{Contributions.} (1) A complete, reproducible pipeline (detector, retrieval, open-set decision, row grouping, two-level sequence alignment, seeded violation injection, annotated reports, CLI and Gradio demo). (2) A comparison of a classical local-feature baseline, a CNN and two ViT embeddings on the same test crops, with accuracy, latency per crop and index memory. (3) Controlled ablations of the recognition cues, the open-set rule, the detector inference mode and the compliance components. (4) An honest analysis of the open-set gap, and an independent re-computation of every acceptance number.
+\textbf{Contributions.} (1) A complete, reproducible pipeline (detector, retrieval, open-set decision, row grouping, two-level sequence alignment, seeded violation injection, annotated reports, CLI, and a Gradio demo organised as recognize, remember and review, with one-photo enrolment and a dated audit history). (2) A comparison of a classical local-feature baseline, a CNN and two ViT embeddings on the same test crops, with accuracy, latency per crop and index memory. (3) Controlled ablations of the recognition cues, the open-set rule, the detector inference mode and the compliance components. (4) An honest analysis of the open-set gap, and an independent re-computation of every acceptance number.
 
 \begin{figure*}[!t]
 \centering
-\includegraphics[width=\textwidth]{architecture.png}
+\includegraphics[width=0.978\textwidth]{architecture.png}
 \caption{System overview. Blue: requirements F1-F4; orange: gallery index (F6) and violation injection used for evaluation (F5); green: outputs (F7). Only the detector is trained.}
 \end{figure*}
 
@@ -54,7 +54,7 @@ With seed 437 the 72 valid GP-180 images were split into \textbf{20 validation /
 
 \section{Method}
 \subsection{F1: class-agnostic detector}
-We fine-tuned COCO-pretrained YOLO11s \cite{ref14} on the SKU-110K train split with a single class (\texttt{single\_cls}), 960-pixel inputs, batch 8, seed 437, the AdamW optimiser chosen automatically by the library (lr 0.002) and a 1.7-hour time budget. Training ran for \textbf{17 epochs in 1.705 GPU-hours} in one session, reaching validation mAP@0.5 = 0.937 (mAP@0.5:0.95 = 0.593) on the 588 official validation images (Fig. 2). These values are read from the checkpoint; the original Colab console log was not kept, and the training GPU (a Tesla T4) is documented by the team's records only, because the checkpoint does not store it. GP-180 shelf photos are close-ups in which products are three to four times larger than in SKU-110K, so inference supports single-scale, multi-scale (merged input sizes) and tiled (2x2 overlapping tiles plus the full image) modes; boxes are merged with non-maximum suppression and a containment test. Multi-scale 320+640 px was chosen on validation (Table IV).
+We fine-tuned COCO-pretrained YOLO11s \cite{ref14} on the SKU-110K train split with a single class (\texttt{single\_cls}), 960-pixel inputs, batch 8, seed 437, the AdamW optimiser chosen automatically by the library (lr 0.002) and a 1.7-hour time budget. Training ran for \textbf{17 epochs in 1.705 GPU-hours} in one session, reaching validation mAP@0.5 = 0.937 (mAP@0.5:0.95 = 0.593) on the 588 official validation images (Fig. 2). These values are read from the checkpoint; the original Colab console log was not kept, and the training GPU (a Tesla T4) is documented by the author's own records only, because the checkpoint does not store it. GP-180 shelf photos are close-ups in which products are three to four times larger than in SKU-110K, so inference supports single-scale, multi-scale (merged input sizes) and tiled (2x2 overlapping tiles plus the full image) modes; boxes are merged with non-maximum suppression and a containment test. Multi-scale 320+640 px was chosen on validation (Table IV).
 
 \begin{figure}[!t]
 \centering
@@ -77,7 +77,7 @@ with m = 1. On validation we compared cue weightings and three rule families (ma
 Detections are grouped into rows by left-to-right chaining: a box joins the row whose most recent box has a vertical-centre offset of at most 0.5 times the smaller box height, which follows slanted rows. Rows are ordered top to bottom and boxes left to right. Each planogram row is aligned with each observed row by Needleman-Wunsch (+1 for agreement, -1 mismatch, -2 gap), and a second alignment over rows tolerates missing or extra rows. A detection \emph{agrees} with a slot if the expected product is among its 5 best matches and within 0.20 of the best score (chosen on validation). Slots become \textbf{correct}, \textbf{misplaced}, \textbf{unknown} (rejected by F3) or \textbf{missing}; unaligned detections are reported as \emph{extra}; compliance is the share of correct slots.
 
 \subsection{F5-F7: injection, add-a-SKU and outputs}
-Because GP-180 photos match their planograms, we edit the planogram, never the image: a seeded generator swaps two different neighbours, inserts a product or removes a slot, at most once per row (so the expected answer is unique), until 10-20 \% of the slots are violated. During our audit we found that rounding let 46 of 250 test injections fall outside 10-20 \%; the slot count is now clamped to the range, and validation tuning and test evaluation were re-run (all reported numbers are from that run). Adding a product (\texttt{add-sku}) embeds its one studio image and inserts a gallery row. Each audit writes an annotated image (green correct, red misplaced, magenta missing, blue extra or unknown) and JSON and CSV reports. A CLI and a Gradio demo expose the pipeline.
+Because GP-180 photos match their planograms, we edit the planogram, never the image: a seeded generator swaps two different neighbours, inserts a product or removes a slot, at most once per row (so the expected answer is unique), until 10-20 \% of the slots are violated. During our audit we found that rounding let 46 of 250 test injections fall outside 10-20 \%; the slot count is now clamped to the range, and validation tuning and test evaluation were re-run (all reported numbers are from that run). Adding a product (\texttt{add-sku}) embeds its one studio image and inserts a gallery row. Each audit writes an annotated image (green correct, red misplaced, magenta missing, blue extra or unknown) and JSON and CSV reports. A CLI and a Gradio demo expose the pipeline (Section VII).
 
 \section{Results}
 All numbers are on the \textbf{test} splits and were produced by one evaluation command; an independent script with separately written metric code reproduced A2-A5 exactly and A1 to within 0.5 pp. Table I summarises the acceptance criteria.
@@ -87,7 +87,7 @@ All numbers are on the \textbf{test} splits and were produced by one evaluation 
 \caption{Acceptance criteria on the test splits}
 \label{tab:acceptance}
 \footnotesize
-\begin{tabular}{>{\raggedright\arraybackslash}p{0.09\columnwidth}>{\raggedright\arraybackslash}p{0.33\columnwidth}>{\raggedright\arraybackslash}p{0.31\columnwidth}>{\raggedright\arraybackslash}p{0.18\columnwidth}}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr 0.100\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.360\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.340\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.200\columnwidth-2\tabcolsep\relax}}
 \toprule
 \textbf{} & \textbf{Target} & \textbf{Measured} & \textbf{Status} \\
 \midrule
@@ -112,7 +112,7 @@ Table II compares the methods on the same 658 ground-truth test crops with the f
 \caption{Recognition methods on 658 GP-180 test crops (latency: one crop vs. the whole gallery, mean / p95 over 100 runs)}
 \label{tab:methods}
 \footnotesize
-\begin{tabular}{>{\raggedright\arraybackslash}p{0.29\columnwidth}>{\raggedright\arraybackslash}p{0.10\columnwidth}>{\raggedright\arraybackslash}p{0.10\columnwidth}>{\raggedright\arraybackslash}p{0.15\columnwidth}>{\raggedright\arraybackslash}p{0.15\columnwidth}>{\raggedright\arraybackslash}p{0.13\columnwidth}}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr 0.320\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.110\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.110\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.160\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.160\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.140\columnwidth-2\tabcolsep\relax}}
 \toprule
 \textbf{Method} & \textbf{Top-1 \%} & \textbf{Top-5 \%} & \textbf{GPU ms} & \textbf{CPU ms} & \textbf{Index MB} \\
 \midrule
@@ -142,7 +142,7 @@ Unlike Table II, which compares different methods, Table III removes or adds \te
 \caption{Recognition ablations (test crops; rejection and drop under the held-out open-set protocol)}
 \label{tab:ablation}
 \footnotesize
-\begin{tabular}{>{\raggedright\arraybackslash}p{0.37\columnwidth}>{\raggedright\arraybackslash}p{0.13\columnwidth}>{\raggedright\arraybackslash}p{0.13\columnwidth}>{\raggedright\arraybackslash}p{0.15\columnwidth}>{\raggedright\arraybackslash}p{0.15\columnwidth}}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr 0.400\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.140\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.140\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.160\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.160\columnwidth-2\tabcolsep\relax}}
 \toprule
 \textbf{Variant} & \textbf{Top-1} & \textbf{Top-5} & \textbf{Rej. \%} & \textbf{Drop pp} \\
 \midrule
@@ -163,7 +163,7 @@ Detector inference mode is a second controlled ablation (Table IV): on SKU-110K 
 \caption{Detector inference modes}
 \label{tab:modes}
 \footnotesize
-\begin{tabular}{>{\raggedright\arraybackslash}p{0.42\columnwidth}>{\raggedright\arraybackslash}p{0.25\columnwidth}>{\raggedright\arraybackslash}p{0.25\columnwidth}}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr 0.460\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.270\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.270\columnwidth-2\tabcolsep\relax}}
 \toprule
 \textbf{Mode} & \textbf{SKU-110K AP50} & \textbf{GP-180 val recall \%} \\
 \midrule
@@ -192,7 +192,7 @@ With the 657 held-out products removed (2,629 remain), 134 test crops show unkno
 \caption{Open-set rule ablation for the main method (each rule and threshold chosen on validation)}
 \label{tab:rules}
 \footnotesize
-\begin{tabular}{>{\raggedright\arraybackslash}p{0.46\columnwidth}>{\raggedright\arraybackslash}p{0.15\columnwidth}>{\raggedright\arraybackslash}p{0.16\columnwidth}>{\raggedright\arraybackslash}p{0.16\columnwidth}}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr 0.500\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.160\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.170\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.170\columnwidth-2\tabcolsep\relax}}
 \toprule
 \textbf{Rule (cues)} & \textbf{Rej. \%} & \textbf{Drop pp} & \textbf{AUC} \\
 \midrule
@@ -212,7 +212,7 @@ Each of the 50 test planograms was edited five times with different seeds (504 v
 \caption{Compliance ablations (test, 5 injections per image)}
 \label{tab:compliance}
 \footnotesize
-\begin{tabular}{>{\raggedright\arraybackslash}p{0.50\columnwidth}>{\raggedright\arraybackslash}p{0.21\columnwidth}>{\raggedright\arraybackslash}p{0.21\columnwidth}}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr 0.540\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.230\columnwidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.230\columnwidth-2\tabcolsep\relax}}
 \toprule
 \textbf{Variant} & \textbf{Detected \%} & \textbf{False alarms \%} \\
 \midrule
@@ -238,18 +238,47 @@ The evaluation exports failure cases grouped by cause (Fig. 6 shows 12 of the 25
 
 \begin{figure*}[!t]
 \centering
-\includegraphics[width=\textwidth]{failure_cases.png}
+\includegraphics[width=0.615\textwidth]{failure_cases.png}
 \caption{Genuine failure cases from the GP-180 test split, grouped by cause (shelf crop, prediction, true product). Images are derived from the Grocery Products dataset (academic use only).}
 \end{figure*}
 
-\section{Ethics, Limitations and Conclusion}
-\textbf{Ethics and licences.} The datasets are licensed for academic, non-commercial use; we do not redistribute images, and figures derived from them appear only in this report. Shelf photographs can capture shoppers or staff; a deployed system should blur people and should not be used to monitor workers. Automatic audits that miss violations or raise false alarms can shift blame to store staff, so the per-slot evidence (annotated image, scores) is reported with every decision. AI coding assistants were used extensively; their contributions, the errors they made and the corrections are listed in our AI-usage log.
+\section{Demo Application: Recognize, Remember, Review}
+The demo (C11) wraps the pipeline in three steps that mirror an automatic attendance system, which recognises registered people in a new group photo. \textbf{Recognize} (\emph{Audit} tab): a shelf photo is picked from the dataset, uploaded or taken with the camera; the planogram is edited by hand as JSON or drafted from what the system sees in the photo; seeded violations can be injected; the audit returns the annotated image, a per-slot table and JSON and CSV files (Fig. 7). \textbf{Remember} (\emph{Gallery} tab): products are added from one photo each, one or several at a time (the file name becomes the product id), or removed, without retraining. \textbf{Review} (\emph{History} tab): every audit is logged with its date and time, photo and planogram names and per-status counts, with totals per day; past audits can be re-opened and the log exported as CSV (Fig. 8). A slider changes the unknown-product threshold for the current session only; it starts at the validated value (1.4149), which all reported results use. The demo works on a copy of the gallery index, so products added or removed during a demonstration never change the evaluated index.
 
-\textbf{Limitations.} (1) The official GP-180 archive was unavailable; our 74 (72 valid) bundled annotations may differ from the 70 images of \cite{ref4}. (2) The gallery has 3,286 rather than 3,235 images, for the reason given in Section III. (3) Open-set rejection misses A4 by a wide margin. (4) T4 latency was not measured. (5) The validation split has only 20 images, all results come from one seed and no confidence intervals are given. (6) Swaps of look-alike neighbours are often missed. (7) The original Colab training log was not kept; the training record is reconstructed from the checkpoint, and the training GPU rests on the team's records.
+Figs. 7 and 8 come from a rehearsal of the brief's live viva change on the held-out test image s2\_11, run on a CPU-only machine. The reference planogram gives 100 \% compliance (11 of 11 slots). Removing \texttt{Food/Tea/44} and \texttt{Food/Tea/45} from the gallery drops compliance to 27.3 \%: the eight affected facings are matched to a look-alike product and reported as misplaced rather than unknown (Section V-D). Adding both back with the indexing command restores 100 \%. A hand edit that makes one slot expect a different product (\texttt{Food/Coffee/12}) is flagged exactly (90.9 \%); in a separate run, an edit to the look-alike \texttt{Food/Tea/45} was not flagged (Section V-E).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.810\textwidth]{app_audit_handedit.png}
+\caption{Recognize step of the demo: audit of the held-out test image s2\_11 against a hand-edited planogram in which row 1, slot 1 expects Food/Coffee/12. The edited slot is marked WRONG (red) and listed as misplaced; all other slots are correct (compliance 90.9 \%). Shelf image from the Grocery Products dataset (academic use only).}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.810\textwidth]{app_history.png}
+\caption{Review step of the demo: the dated audit history of the viva-change rehearsal (reference planogram, two products removed, the products added back, hand-edited planogram), newest first.}
+\end{figure*}
+
+\section{Ethics, Limitations and Conclusion}
+\textbf{Ethics and licences.} The datasets are licensed for academic, non-commercial use; we do not redistribute images, and figures derived from them appear only in this report. Shelf photographs can capture shoppers or staff; a deployed system should blur people and should not be used to monitor workers. Automatic audits that miss violations or raise false alarms can shift blame to store staff, so the per-slot evidence (annotated image, scores) is reported with every decision. AI coding assistants were used extensively; what was delegated to them, what failed and what was checked is summarised in Appendix A and listed in full in the repository's AI-usage log.
+
+\textbf{Limitations.} (1) The official GP-180 archive was unavailable; our 74 (72 valid) bundled annotations may differ from the 70 images of \cite{ref4}. (2) The gallery has 3,286 rather than 3,235 images, for the reason given in Section III. (3) Open-set rejection misses A4 by a wide margin. (4) T4 latency was not measured. (5) The validation split has only 20 images, all results come from one seed and no confidence intervals are given. (6) Swaps of look-alike neighbours are often missed. (7) The original Colab training log was not kept; the training record is reconstructed from the checkpoint, and the training GPU rests on the author's records.
 
 \textbf{Conclusion.} A single class-agnostic detector, frozen DINOv2 and CLIP embeddings with a classical colour check, and two-level sequence alignment meet the detection, recognition and compliance targets on fixed test splits, and new products are added in well under a second without retraining. Rejecting unknown look-alike products remains the open problem: margin-based thresholds reach about 40 \% rejection, and closing the gap will require evidence beyond global appearance, such as package text or geometric verification.
 
-\textbf{Reproducibility and author contributions.} Code, configuration, split lists, pinned requirements and the audit trail are in the project repository; \texttt{python -m shelfaudit train}, \texttt{evaluate} and \texttt{demo} are the three entry points. [Authors: state each author's individual contributions here before submission.]
+\textbf{Reproducibility.} Code, configuration, split lists, pinned requirements and the audit trail are in the project repository; \texttt{python -m shelfaudit train}, \texttt{evaluate} and \texttt{demo} are the three entry points, and the evaluation command re-creates the test-split results of Sections V and VI (latency depends on the machine it runs on).
+
+\textbf{Author contribution.} This project was carried out by a single student. The author selected the project, set the working rules for the AI coding assistants (for example, never tuning on test data and never reporting local latency as T4 latency), ran the detector training on Google Colab, provided the computer used for tuning, evaluation and the demo, and decided what to submit. The AI assistants wrote most of the code and the first drafts of the documents (Appendix A).
+
+\appendices
+\section{AI-Usage Summary}
+\textbf{Tools.} Claude (Anthropic) in claude.ai chat sessions with remote access to the author's computer, and Claude Code sessions on that computer. At the start, the author also supplied project roadmaps generated with ChatGPT and Gemini.
+
+\textbf{Delegated to the AI assistants.} The data protocol and fixed splits; the \texttt{shelfaudit} package (detector wrapper, retrieval methods, open-set rules, row grouping, alignment, violation injection, reports, enrolment, audit history, CLI and Gradio demo) and its unit tests; the Colab notebook and the Windows scripts; validation tuning and test evaluation on the author's computer; the independent metric re-computation, the dataset provenance and requirement audits; the figures, this report, the README, the viva guide and the AI-usage log.
+
+\textbf{What failed and was corrected.} Plain cosine thresholds rejected only about 20 \% of unknown crops, which led to the colour cues and the validation-chosen rule families; a checkpoint check rejected the real single-class checkpoint because the library names its class \texttt{item}; the local-feature index loader re-read its arrays and ran out of memory with the full gallery; rounding let 46 of 250 injected test planograms fall outside the 10-20 \% rate, after which validation tuning and test evaluation were re-run; the A1 record first counted 600 instead of the 599 readable images; the ORB latency was first timed over 20 instead of 100 runs; and a first report draft swapped two tables and invented the title of a cited repository.
+
+\textbf{What was checked, and by whom.} The checks behind this report (unit tests, split hashes, dataset counts, independent re-computation of A1-A6, the viva-change rehearsal) were run by the AI assistants, and their scripts and outputs are in the repository (\texttt{docs/audit/}). The author has not re-run these checks himself.
 
 \begin{thebibliography}{99}
 \bibitem{ref1} M. Merler, C. Galleguillos, and S. Belongie, ``Recognizing groceries in situ using in vitro training data,'' in \emph{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2007.

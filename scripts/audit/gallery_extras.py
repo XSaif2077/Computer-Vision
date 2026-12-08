@@ -1,18 +1,20 @@
 """Audit: the 51 gallery images that are on disk but not in the official TrainingFiles.txt (Food).
 Are they referenced by GP-180 annotations / test crops? Are they in the open-set unknown list?
-Read-only.  E:\\CV\\venv\\Scripts\\python.exe -I E:\\CV\\work\\audit\\scripts\\gallery_extras.py
+Read-only.  D:\\CV\\venv\\Scripts\\python.exe -I D:\\CV\\work\\audit\\scripts\\gallery_extras.py
 """
 import json
+import os
 import sys
 from pathlib import Path
 
 from PIL import Image
 
-sys.path.insert(0, r"E:\CV\cse437-p5-shelf-audit")
+CV = Path(os.environ.get("CSE437_CV", r"D:\CV"))           # project folder (was E:\CV until 2026-11-24)
+sys.path.insert(0, str(CV / "cse437-p5-shelf-audit"))
 from shelfaudit import data  # noqa: E402
 
-ROOT = Path(r"E:\CV\Grocery_products")
-REPO = Path(r"E:\CV\cse437-p5-shelf-audit")
+ROOT = CV / "Grocery_products"
+REPO = CV / "cse437-p5-shelf-audit"
 PREP = REPO / "data" / "prepared"
 lines = [l.strip().replace("\\", "/") for l in open(ROOT / "TrainingFiles.txt", encoding="utf-8", errors="replace") if l.strip()]
 official = {data.sku_from_path(l) for l in lines if l.split("Training/")[-1].lstrip("/").startswith("Food/")}

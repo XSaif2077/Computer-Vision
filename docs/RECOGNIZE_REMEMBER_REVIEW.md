@@ -54,6 +54,7 @@ Start the demo on a **copy** of the gallery, so nothing you add or forget change
 ```powershell
 cd D:\CV\cse437-p5-shelf-audit
 .\scripts\windows\demo.ps1          # open http://127.0.0.1:7860 ; add -Fresh to start from a clean copy
+# or simply double-click D:\CV\START_DEMO.bat (same gallery copy; opens the browser when ready)
 ```
 
 1. **Recognize** — *1 · Audit*: pick `s2_11 (test)`, click **Run audit**: 11 of 11 slots correct. Show the

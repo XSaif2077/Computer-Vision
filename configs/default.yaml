@@ -4,7 +4,7 @@
 #
 # Merge order (later wins):  default.yaml  <  tuned.yaml  <  local.yaml  <  --set key=value
 #   tuned.yaml  is WRITTEN by `python -m shelfaudit tune` from VALIDATION data only (C4).
-#   local.yaml  is optional, git-ignored, for machine-specific paths (e.g. E:/CV/Grocery_products).
+#   local.yaml  is optional, git-ignored, for machine-specific paths (e.g. D:/CV/Grocery_products).
 # Relative paths are resolved against the repository root.
 # =============================================================================
 
@@ -191,4 +191,5 @@ eval:
 demo:
   server_port: 7860
   share: false
+  inbrowser: false                      # true: open the browser when the demo is ready (START_DEMO.bat sets it)
   threshold_range: [0.5, 2.5]           # demo slider for the unknown-product threshold (starts at the validated value)

@@ -3,25 +3,27 @@
 The metric code here is written separately from shelfaudit/metrics.py, evaldet.py, evalrec.py and
 openset.py so that it can catch mistakes in them.  The SYSTEM under test (detector weights, gallery
 index, cached crop descriptors, the audit pipeline) is loaded from the project as-is.
-Nothing in the project or in E:/CV/work/results is written; outputs go to E:/CV/work/audit/reproduction/.
+Nothing in the project or in D:/CV/work/results is written; outputs go to D:/CV/work/audit/reproduction/.
 
-  E:\\CV\\venv\\Scripts\\python.exe E:\\CV\\work\\audit\\scripts\\reproduce_metrics.py a1 a2 a34 inject a5 cache
+  D:\\CV\\venv\\Scripts\\python.exe D:\\CV\\work\\audit\\scripts\\reproduce_metrics.py a1 a2 a34 inject a5 cache
 """
 import csv
 import glob
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
 import numpy as np
 
-REPO = Path(r"E:\CV\cse437-p5-shelf-audit")
+CV = Path(os.environ.get("CSE437_CV", r"D:\CV"))           # project folder (was E:\CV until 2026-11-24)
+REPO = CV / "cse437-p5-shelf-audit"
 sys.path.insert(0, str(REPO))
 from shelfaudit.config import load_config, path_of  # noqa: E402
 from shelfaudit import data  # noqa: E402
 
-OUT = Path(r"E:\CV\work\audit\reproduction")
+OUT = CV / "work" / "audit" / "reproduction"
 OUT.mkdir(parents=True, exist_ok=True)
 CFG = load_config()
 RESULTS = path_of(CFG, "results_dir")

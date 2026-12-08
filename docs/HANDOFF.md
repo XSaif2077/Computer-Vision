@@ -1,15 +1,32 @@
 # HANDOFF - where the project stands (updated by the AI assistant at every milestone)
 
-_Last update: 2026-11-25 (Dhaka), project now in D:\CV_
+_Last update: 2026-12-07 (Dhaka), project in D:\CV_
 
 ## State
+_2026-12-07: FINAL DELIVERABLES (claude.ai session; the author asked for everything to be finished without his
+involvement)._ Single-student project confirmed: author **Saif Ahmed Digonto** only, everywhere. Report finalised
+from `scripts/report/report_content.py`: author-contribution paragraph (placeholder gone), new Section VII
+"Demo Application: Recognize, Remember, Review" with Figs. 7-8 (GUI rehearsal of the viva change on test image
+s2_11: forget 2 products 27.3 %, re-add 100 %, hand edit to Food/Coffee/12 flagged 90.9 %), Appendix A (AI-usage
+summary). PDF compiled from the `.tex` with pdflatex + IEEEtran 1.8b: full 8 pages, public 7 pages; Word copies
+rebuilt (8 / 7 pages in LibreOffice). AI-usage log completed for one student (section 5 honest: the author has not
+re-run checks himself). Compliance matrix / remaining gaps updated (PASS 20, PARTIAL 4, FAIL 2 = A4 + C1,
+NOT MEASURED 1 = A6 on T4). New: `docs/VIVA_CHEATSHEET_BN.md` (Bengali), `scripts/windows/START_DEMO.bat` (+ copy
+`D:\CV\START_DEMO.bat`), helper scripts read `CSE437_CV` / `CSE437_REPORT_DIR` instead of `E:\CV`. New archives
+`D:\CV\final_submission_outputs.zip` / `final_private_evidence.zip` and the hand-in folder `D:\CV\SUBMIT\`;
+old archives in `D:\CV\_backup\final_deliverables_20261207\`. 25 unit tests pass (AI's Linux sandbox).
+**Verified on the Windows PC on 2026-12-08 (Claude Code):** `pytest` gave 25 passed and `shelfaudit splits`
+matched all 7 SHA-256 hashes, `D:\CV\START_DEMO.bat` started the demo (it answered after 73 s with the tabs
+Audit / Gallery / History) and was stopped again without needing a fix, Word counts 8 pages for
+`CSE437_P5_IEEE_Report.docx` (PDFs: full 8, public 7), and these changes are committed locally (not pushed).
+
 _2026-11-25: MOVED to `D:\CV` after a storage fault (E: is gone) and TAILORED to the teacher's new
 Recognize - Remember - Review rubric._ Everything verified intact on D: (archive manifests, hashes, git fsck,
 dataset decode, live audit identical to 15 Nov); `configs/local.yaml` repointed to D:. New: batch enrolment
 (`enroll`), dated audit history (`history`, *History* tab), demo tabs Audit / Gallery / History with a session-only
 threshold slider, `scripts/windows/demo.ps1` (works on a gallery copy), `docs/RECOGNIZE_REMEMBER_REVIEW.md`
 (rubric mapping, demo with own products, rehearsal results). 25 tests pass. Not committed yet. Open: own-products
-demo with real photos, author list (Saif removed Mahadi in the Word report on 2026-11-21), old `E:\CV` paths in the
+demo with real photos, author list, old `E:\CV` paths in the
 audit/AI-log/LOCAL_WINDOWS documents, refresh of the submission archives.
 
 _2026-11-15 night: TEACHER-SPEC AUDIT done (`E:\CV\work\audit\FINAL_COMPLIANCE_MATRIX.md`)._ Fixes: F5 rate now
@@ -32,13 +49,13 @@ Drive account 1). Colab then lost the GPU; the rest runs locally - see `docs/LOC
 `evaluate --skip-done`, `pack`) was tested end to end on CPU with a small protocol. NOT tested by the
 assistant: the PowerShell scripts (no PowerShell in its sandbox), CUDA on the PC, the real checkpoint.
 
-**NEXT STEP (student):** download the checkpoint from Drive 1 to `E:\CV\sku110k_yolo11s.pt`, install
-Python 3.12, then in PowerShell: `setup.ps1`, `run_local.ps1` (section 3 of `docs/LOCAL_WINDOWS.md`).
+(Historical next step of 2026-11-15, done: checkpoint downloaded, Python 3.12 installed, `setup.ps1` and
+`run_local.ps1` run.)
 
-## Still to do after the local run
-* IEEE report (6-8 pages, IEEE two-column) from `E:\CV\work\results\*.json` and figures.
-* Error analysis: check the exported failure images grouped by cause (C7).
-* Fill section 5 of `docs/AI_USAGE_LOG.md`; rehearse the demo (`run_local.ps1 -Steps demo`).
+## Still to do (2026-12-07)
+* Claude Code on the PC: commit the 2026-12-07 changes and test `START_DEMO.bat` (`D:\CV\CLAUDE_CODE_MASTER_PROMPT.md`).
+* Author: read `docs/VIVA_CHEATSHEET_BN.md`; open the demo once with `D:\CV\START_DEMO.bat` before the viva.
+* Optional: A6 latency on a Colab T4; push to a private remote if the course asks for a repository link.
 
 ## What to expect (from CPU smoke tests - NOT reportable numbers)
 * A1: stand-in YOLO11n (598 images, 6 epochs) already reached mAP@0.5 0.83 -> the real run should pass.

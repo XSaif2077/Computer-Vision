@@ -3,11 +3,11 @@
 #
 #   .\scripts\windows\run_local.ps1                          # everything except the demo, in order
 #   .\scripts\windows\run_local.ps1 -Steps tune,evaluate     # selected steps only
-#   .\scripts\windows\run_local.ps1 -AdoptFrom "E:\CV\drive2\cse437_p5"   # first re-use verified Drive work
+#   .\scripts\windows\run_local.ps1 -AdoptFrom "D:\CV\drive2\cse437_p5"   # first re-use verified Drive work
 #   .\scripts\windows\run_local.ps1 -Steps demo              # live demo (C11) at http://127.0.0.1:7860
 #
 # Steps (in order): tests, weights, data, sku110k, adopt, tune, evaluate, report, pack, demo
-# Logs: E:\CV\work\logs\<step>.log
+# Logs: <CV>\work\logs\<step>.log  (CV = the folder that holds this repository, now D:\CV)
 param(
     [string[]]$Steps = @('tests', 'weights', 'data', 'sku110k', 'adopt', 'tune', 'evaluate', 'report', 'pack'),
     [string]$AdoptFrom = ''

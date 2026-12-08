@@ -48,3 +48,19 @@ Backups: `E:\CV\_backup\audit_fixes_20261115_220256\` (`*.orig` = file before ed
 * **The 37 SKU-110K test JPEGs re-saved by the Ultralytics validator.** They cannot be restored without
   re-downloading 12 GB; the effect on A1 is negligible (independent AP 0.9325 on 599 images vs 0.9326 on all 600).
 * **The checkpoint and detector training.** Valid; not retrained.
+
+## D. Final deliverables (2026-12-07)
+
+Backup of every original: `D:\CV\_backup\final_deliverables_20261207\` (old repository files, old report folder,
+old audit documents, old archives). No evaluation code, threshold, split or result changed; `results_v2` is untouched.
+
+| # | File | Change | Reason (requirement) | Effect | Test |
+|---|---|---|---|---|---|
+| 13 | `scripts/report/report_content.py` | Single author (Saif Ahmed Digonto); author-contribution paragraph replaces the placeholder; "team's records" -> "author's records"; new Section VII (demo: recognize, remember, review) with Figs. 7-8; Appendix A (AI-usage summary); `numbers.json` read next to the script. | **C1/C12/C13**: author list was inconsistent between copies, a placeholder was left, the demo of 2026-11-25 was not described, C13 asks for an appendix. | report text only; every number still from `numbers.json` | built and compiled: full 8 pages, public 7 |
+| 14 | `scripts/report/build_report.py` | Report folder from `CSE437_REPORT_DIR`; appendix block; per-figure public note; public `.tex`; figure widths as a share of the text width; table column widths that include the padding (no overfull boxes) and grid widths for LibreOffice / Google Docs. | **C12** layout; **C10** no written-in paths. | formatting only | pdflatex: 0 errors, 0 overfull boxes |
+| 15 | `scripts/report/collect_numbers.py`, `make_figures.py`, `render_pdf.ps1`, `scripts/audit/*.py`, `viva_rehearsal.ps1`, `docs/training_record/plot_training_curves.py` | Folder from `CSE437_CV` (default `D:\CV`) instead of a written-in `E:\CV`; `render_pdf.ps1` no longer writes to a user-specific temp folder and keeps the LaTeX PDF. | **C10** no hard-coded paths; the project moved to `D:\CV`. | helper scripts only | `py_compile` OK |
+| 16 | `scripts/audit/build_archives.py` | Packs the public `.tex`, all private report figures and the demo video (private). | **C14** keep dataset-derived files out of the public archive. | archives | integrity check of both archives |
+| 17 | `shelfaudit/app.py`, `configs/default.yaml` | `demo.inbrowser` (default false): when true the browser opens when the demo is ready. | Demo without typing commands. | demo only | 25 unit tests pass; demo started with it |
+| 18 | `scripts/windows/START_DEMO.bat` (new; copy in `D:\CV`) | Double-click launcher: copies the gallery like `demo.ps1`, starts the demo on the copy and opens the browser. | **C11** reliable demo for the viva. | demo only | Windows test in the Claude Code master prompt |
+| 19 | `docs/AI_USAGE_LOG.md`, `README.md`, `docs/HANDOFF.md`, `docs/VIVA_GUIDE.md`, `docs/RECOGNIZE_REMEMBER_REVIEW.md`, `docs/LOCAL_WINDOWS.md`, `docs/audit/FINAL_COMPLIANCE_MATRIX.md`, `docs/audit/REMAINING_GAPS.md`, `docs/VIVA_CHEATSHEET_BN.md` (new) | Single-student project; AI log section 5 completed honestly; report and launcher documented; `D:\CV` paths; Bengali viva notes. | **C1/C10/C11/C13** | docs | - |
+| 20 | `scripts/report/report_content.py` | Reproducibility paragraph: "the evaluation command regenerates every number in this report" -> "re-creates the test-split results of Sections V and VI (latency depends on the machine it runs on)". | **C13** honesty: the demo-session percentages (Section VII), the dataset counts and the training time are not produced by `evaluate`, and latency is re-measured on each machine. | report text only | rebuilt: full 8 pages, public 7 |

@@ -1,3 +1,5 @@
 splits/*.txt text eol=lf
 splits/SHA256SUMS.txt text eol=lf
 *.ipynb text eol=lf
+# Windows batch files keep CRLF line endings in every checkout (added 2026-12-07)
+*.bat text eol=crlf

@@ -373,4 +373,5 @@ def launch(cfg: dict) -> None:
     print(f"ready in {time.perf_counter() - start:.1f} s; gallery holds {len(auditor.recognizer.skus)} products "
           f"({auditor.recognizer.index_dir}); audit history: {history_dir}")
     build(cfg).launch(server_port=int(cfg["demo"]["server_port"]), share=bool(cfg["demo"]["share"]),
-                      allowed_paths=[str(history_dir)])           # lets the browser download files kept there
+                      allowed_paths=[str(history_dir)],           # lets the browser download files kept there
+                      inbrowser=bool(cfg["demo"].get("inbrowser", False)))   # START_DEMO.bat opens the browser

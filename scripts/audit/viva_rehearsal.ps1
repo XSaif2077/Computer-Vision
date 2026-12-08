@@ -1,12 +1,13 @@
 # Viva live-change rehearsal on a COPY of the gallery index (the evaluated index is never touched).
-# remove 2 products -> audit -> add them back -> hand-edited planogram -> audit.  Logs + timings to E:\CV\work\audit\viva\
+# remove 2 products -> audit -> add them back -> hand-edited planogram -> audit.  Logs + timings to <CV>\work\audit\viva\
+param([string]$CV = 'D:\CV')
 $ErrorActionPreference = 'Stop'
-$repo = 'E:\CV\cse437-p5-shelf-audit'; $py = 'E:\CV\venv\Scripts\python.exe'
-$out = 'E:\CV\work\audit\viva'; $idx = 'E:\CV\work\audit\viva\index'
+$repo = "$CV\cse437-p5-shelf-audit"; $py = "$CV\venv\Scripts\python.exe"
+$out = "$CV\work\audit\viva"; $idx = "$CV\work\audit\viva\index"
 New-Item -ItemType Directory -Force $out | Out-Null
 if (Test-Path $idx) { Remove-Item $idx -Recurse -Force -Confirm:$false }
 New-Item -ItemType Directory -Force $idx | Out-Null
-Copy-Item E:\CV\work\artifacts\index\fusion "$idx\fusion" -Recurse
+Copy-Item "$CV\work\artifacts\index\fusion" "$idx\fusion" -Recurse
 Set-Location $repo
 $env:PYTHONUTF8 = '1'
 $set = @('--set', "paths.index_dir=$($idx -replace '\\','/')")
@@ -40,7 +41,7 @@ Step 'audit hand-edited planogram' @('audit', 's2_11', '--planogram', "$out\my_p
 # was the re-added index identical to the original?
 & $py -I -c "
 import numpy as np, json
-a=np.load(r'E:\CV\work\artifacts\index\fusion\index.npz'); b=np.load(r'$idx\fusion\index.npz')
-ma=json.load(open(r'E:\CV\work\artifacts\index\fusion\meta.json')); mb=json.load(open(r'$idx\fusion\meta.json'))
+a=np.load(r'$CV\work\artifacts\index\fusion\index.npz'); b=np.load(r'$idx\fusion\index.npz')
+ma=json.load(open(r'$CV\work\artifacts\index\fusion\meta.json')); mb=json.load(open(r'$idx\fusion\meta.json'))
 print('same SKU order:', ma['skus']==mb['skus'], '| max |diff| per array:', {k: float(np.abs(a[k]-b[k]).max()) for k in a.files})
 " 2>&1 | Tee-Object -FilePath $log -Append

@@ -1,10 +1,11 @@
 """Report figures.
 * figures/architecture.png      - system pipeline diagram (no dataset content)
-* figures/training_curves.png   - copy of E:/CV/work/runs/detector/training_curves_from_checkpoint.png
+* figures/training_curves.png   - copy of <CSE437_CV>/work/runs/detector/training_curves_from_checkpoint.png
 * figures/*.png from results_v2 - charts only (no dataset content)
 * figures_private/failure_cases.png - 12 GENUINE failure images from results_v2/failures (dataset-derived:
   academic use only; kept out of the public archive)
 """
+import os
 import shutil
 from pathlib import Path
 
@@ -14,15 +15,16 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch
 from PIL import Image
 
-REP = Path(r"E:\CV\work\report")
+W = Path(os.environ.get("CSE437_CV", r"D:\CV")) / "work"   # project folder (was E:\CV until 2026-11-24)
+REP = Path(os.environ.get("CSE437_REPORT_DIR", W / "report"))
 FIG, PRIV = REP / "figures", REP / "figures_private"
 FIG.mkdir(parents=True, exist_ok=True); PRIV.mkdir(parents=True, exist_ok=True)
-R2 = Path(r"E:\CV\work\results_v2")
+R2 = W / "results_v2"
 INK, INK2, SURF, S1, S2, S3 = "#0b0b0b", "#52514e", "#fcfcfb", "#2a78d6", "#eb6834", "#1baf7a"
 
 for name in ("recognition_methods.png", "open_set_curves.png", "compliance_confusion.png"):
     shutil.copy2(R2 / "figures" / name, FIG / name)
-shutil.copy2(Path(r"E:\CV\work\runs\detector\training_curves_from_checkpoint.png"), FIG / "training_curves.png")
+shutil.copy2(W / "runs" / "detector" / "training_curves_from_checkpoint.png", FIG / "training_curves.png")
 
 # ---------------------------------------------------------------- architecture diagram
 fig, ax = plt.subplots(figsize=(7.0, 2.05), dpi=220, facecolor=SURF)

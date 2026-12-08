@@ -1,5 +1,5 @@
 """Audit: count Grocery Products gallery / GP-180 / SKU-110K data on disk vs. the teacher's specification.
-Read-only. Run:  E:\\CV\\venv\\Scripts\\python.exe -I E:\\CV\\work\\audit\\scripts\\dataset_counts.py
+Read-only. Run:  D:\\CV\\venv\\Scripts\\python.exe -I D:\\CV\\work\\audit\\scripts\\dataset_counts.py
 """
 import collections
 import json
@@ -8,11 +8,12 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, r"E:\CV\cse437-p5-shelf-audit")
+CV = Path(os.environ.get("CSE437_CV", r"D:\CV"))           # project folder (was E:\CV until 2026-11-24)
+sys.path.insert(0, str(CV / "cse437-p5-shelf-audit"))
 from shelfaudit import data  # noqa: E402
 
-ROOT = Path(r"E:\CV\Grocery_products")
-REPO = Path(r"E:\CV\cse437-p5-shelf-audit")
+ROOT = CV / "Grocery_products"
+REPO = CV / "cse437-p5-shelf-audit"
 out = {}
 
 # ---- official training list
