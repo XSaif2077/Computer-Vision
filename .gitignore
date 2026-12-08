@@ -11,6 +11,7 @@ __pycache__/
 venv/
 # demo / audit outputs
 outputs/
+.gradio/
 *.log
 runs/
 # private: anything that shows dataset images (C14) - the full report embeds failure crops

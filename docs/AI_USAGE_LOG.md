@@ -92,6 +92,7 @@ in 5.3 is claimed without a record.
 | 2026-12-07 | This log completed for a single-student project; README, viva guide and rubric guide updated; Bengali viva cheat sheet `docs/VIVA_CHEATSHEET_BN.md`; one-click launcher `START_DEMO.bat`; helper scripts read their folder from the environment | Claude | git diff of this date (committed by Claude Code, see HANDOFF) |
 | 2026-12-07 | New archives: `D:\CV\final_submission_outputs.zip` (no dataset images) and `D:\CV\final_private_evidence.zip`, plus `D:\CV\SUBMIT\` with the files to hand in; old archives backed up | Claude | `D:\CV\_backup\final_deliverables_20261207\` |
 | 2026-12-09 | **Online demo:** public mode of the demo (`demo.public_mode`: no dataset photos, a private gallery copy and audit history per browser tab, deleted when the tab closes, nothing written back), Hugging Face Space files `deploy/hf_space/`, build/publish script `scripts/deploy/build_hf_space.py`, one unit test; Bengali practice sheet `D:\CV\VIVA_PRACTICE_BN.txt` for the viva change | Claude Code | backup `D:\CV\_backup\online_demo_20261209_001004`; git commit of this date |
+| 2026-12-09 | **Online link from the PC:** Hugging Face refused the Space (HTTP 402, PRO needed) and Windows Defender blocked Gradio's share-link helper (`PUA:Win32/FRProxy`), so the demo got a free Cloudflare quick tunnel: key `demo.tunnel` (public mode only), launcher `START_ONLINE_DEMO.bat`, cloudflared 2026.12.0 in `D:\CV\tools\cloudflared` (downloaded with the author's consent, SHA-256 and signature checked); public mode never offers dataset photos; one unit test | Claude Code | backup `D:\CV\_backup\online_link_20261209_004943`; git commit of this date |
 
 ### 5.2 Tests and checks performed by AI tools (not by the author)
 
@@ -113,6 +114,7 @@ in 5.3 is claimed without a record.
 | 2026-12-07 archive check | public zip: no `.jpg`, no dataset-derived image, no full report; private zip holds the dataset-derived evidence | `MANIFEST.txt` inside each zip |
 | 2026-12-08 Windows check by Claude Code on the project PC (RTX 3050): `pytest -q`, `shelfaudit splits`, `D:\CV\START_DEMO.bat`, Word page count | 25 passed; all 7 split lists match their SHA-256; the launcher started the demo, which answered at http://127.0.0.1:7860 after 73 s with the tabs Audit / Gallery / History, and only the demo was stopped again (no fix needed); Word (read-only) counts 8 pages for `CSE437_P5_IEEE_Report.docx`, the PDFs have 8 (full) and 7 (public) pages | this Claude Code session; commit "Final deliverables: ..." |
 | 2026-12-09 checks by Claude Code on the project PC: `pytest -q`; the built Space folder `D:\CV\hf_space` run locally on CPU only (GPU hidden, port 7861) and used by two API clients with test image `s2_11` (local only, never uploaded) | 26 passed; the folder holds no image file and the detector and gallery index are byte-identical to the evaluated ones; ready after 10-14 s; draft planogram 3.3 s, audit 100 % against it (1.78 s pipeline time on CPU), hand edit of one slot flagged (92.9 %); a product forgotten / remembered by one visitor was not seen by the other (3,285 vs 3,286 products); the stored gallery file was not changed; a visitor's history folder was deleted after it disconnected | this Claude Code session |
+| 2026-12-09 checks by Claude Code through the public Cloudflare link, with a synthetic shelf picture only (no dataset photo sent): `pytest -q`; `D:\CV\START_ONLINE_DEMO.bat` started from the app's Terminal; two API visitors; the page in a browser | 27 passed; the window showed the public link about 1-1.5 min after the start; the page loaded in a browser and a gallery search answered through the link; draft 1.9-2.0 s and audit 3.9-4.0 s over the link (0.30 s pipeline time on the RTX 3050); a product forgotten by one visitor was not seen by the other (3,285 vs 3,286); closing the window ended the demo and the tunnel | this Claude Code session |
 
 ### 5.3 What the records show the author did
 
@@ -126,6 +128,8 @@ in 5.3 is claimed without a record.
   Recognize - Remember - Review grading announcement (2026-11-25).
 * Corrected the author list of the AI-drafted report in Word (2026-11-21) and confirmed on 2026-12-07 that this
   is a single-author project; decided what is submitted.
+* On 2026-12-09 asked for an online demo, signed in to Hugging Face in person, and chose a public GitHub repository
+  and, after Hugging Face asked for a paid plan, the free Cloudflare link from the project PC.
 
 ### 5.4 What the author has not done himself (as of 2026-12-07)
 

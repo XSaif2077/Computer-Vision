@@ -3,6 +3,19 @@
 _Last update: 2026-12-09 (Dhaka), project in D:\CV_
 
 ## State
+_2026-12-09, later: ONLINE DEMO LIVE from the project PC (Claude Code)._ Hugging Face refused to create the Space
+after the owner signed in (HTTP 402: Gradio Spaces on the free CPU need PRO; nothing was uploaded). Gradio's own share
+link failed: Windows Defender blocks its helper frpc as `PUA:Win32/FRProxy` (the file is genuine, its SHA-256 equals
+Gradio's checksum). The owner chose a free Cloudflare quick tunnel instead: `D:\CV\tools\cloudflared\cloudflared.exe`
+(2026.12.0 from the official GitHub release, SHA-256 equal to the release notes, signed by Cloudflare, Inc.), new key
+`demo.tunnel` (refused outside public mode) and `scripts/windows/START_ONLINE_DEMO.bat` (+ copy
+`D:\CV\START_ONLINE_DEMO.bat`, port 7861): its window prints a `https://....trycloudflare.com` link that works while
+the window is open. Public mode now never offers the dataset photos, even on this PC. Checked through the public link
+with a synthetic shelf picture only (no dataset photo sent): the page works in a browser, two API visitors stayed
+separate, draft 1.9 s, audit 3.9 s (0.30 s on the RTX 3050); closing the window stopped the demo and the tunnel.
+27 tests pass. Backups: `D:\CV\_backup\online_link_20261209_004943`. The GitHub push waits for the owner's empty
+public repository.
+
 _2026-12-09: ONLINE DEMO prepared (Claude Code on the PC)._ The demo has a **public mode** for a Hugging Face Space
 (`demo.public_mode`; no dataset photos, a private gallery copy and audit history per browser tab, deleted when the
 tab closes, nothing written back to the stored gallery). New: `deploy/hf_space/` (entry point, Space card, CPU
@@ -62,10 +75,13 @@ assistant: the PowerShell scripts (no PowerShell in its sandbox), CUDA on the PC
 (Historical next step of 2026-11-15, done: checkpoint downloaded, Python 3.12 installed, `setup.ps1` and
 `run_local.ps1` run.)
 
-## Still to do (2026-12-07)
-* Claude Code on the PC: commit the 2026-12-07 changes and test `START_DEMO.bat` (`D:\CV\CLAUDE_CODE_MASTER_PROMPT.md`).
-* Author: read `docs/VIVA_CHEATSHEET_BN.md`; open the demo once with `D:\CV\START_DEMO.bat` before the viva.
-* Optional: A6 latency on a Colab T4; push to a private remote if the course asks for a repository link.
+## Still to do (2026-12-09)
+* Author: create an EMPTY public GitHub repository (no README / .gitignore / licence) and give its URL; then
+  `git remote add origin <url>` and `git push -u origin main` (GitHub sign-in by the author).
+* Author: practise the viva change with `D:\CV\START_DEMO.bat` and `D:\CV\VIVA_PRACTICE_BN.txt`; read
+  `docs/VIVA_CHEATSHEET_BN.md`.
+* Optional: A6 latency on a Colab T4; a Hugging Face Space if a PRO account is available
+  (`scripts/deploy/build_hf_space.py --publish OWNER/NAME`).
 
 ## What to expect (from CPU smoke tests - NOT reportable numbers)
 * A1: stand-in YOLO11n (598 images, 6 epochs) already reached mAP@0.5 0.83 -> the real run should pass.

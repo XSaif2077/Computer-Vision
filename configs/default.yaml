@@ -197,3 +197,5 @@ demo:
                                         #   a private gallery copy and history per browser tab, nothing saved to disk
   max_sessions: 30                      # public mode: browser tabs whose gallery changes are kept in memory at once
   max_upload_mb: 20                     # public mode: largest photo a visitor may upload
+  tunnel: ""                            # public mode: path to cloudflared.exe - opens a free public Cloudflare link
+                                        #   to the demo and prints it (START_ONLINE_DEMO.bat sets it); "" = this PC only

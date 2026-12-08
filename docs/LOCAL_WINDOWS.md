@@ -1,6 +1,6 @@
 # Finishing the project on the Windows PC (no Colab)
 
-> Paths updated on 2026-12-07: the project moved from `E:\CV` to `D:\CV` on 2026-11-24 (storage fault). Everything below was first done on `E:\CV` on 2026-11-15. To start the demo, double-click `D:\CV\START_DEMO.bat`.
+> Paths updated on 2026-12-07: the project moved from `E:\CV` to `D:\CV` on 2026-11-24 (storage fault). Everything below was first done on `E:\CV` on 2026-11-15. To start the demo, double-click `D:\CV\START_DEMO.bat`; for a public link that others can open, double-click `D:\CV\START_ONLINE_DEMO.bat` (README, "Online demo").
 
 The detector was trained on a Colab T4 (YOLO11s, 17 epochs, 1.706 h, **validation** mAP@0.5 = 0.937).
 It is **not retrained**. Everything below runs on the PC in `D:\CV`.

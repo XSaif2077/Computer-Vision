@@ -37,13 +37,26 @@ a copy of the gallery by double-clicking `scripts\windows\START_DEMO.bat` (copy:
 browser when the models are loaded) or with `.\scripts\windows\demo.ps1`. Viva notes in Bengali:
 [`docs/VIVA_CHEATSHEET_BN.md`](docs/VIVA_CHEATSHEET_BN.md).
 
-## Online demo (Hugging Face Space)
+## Online demo (public link)
 
 The same app also runs online in **public mode** (`demo.public_mode: true`). The dataset photos are not online
 (licence, C14), so visitors use their own shelf and product photos. Every browser tab gets a private copy of the
 gallery and its own audit history, both deleted when the tab is closed, and nothing is written back to the stored
-gallery. The Space holds the code, `configs/`, the trained detector and the gallery index (embeddings only, no images)
-and runs on a free CPU machine. Files: `deploy/hf_space/` (entry point, Space card, CPU requirements).
+gallery.
+
+**From the project PC (free; the way it is used now):** double-click `scripts\windows\START_ONLINE_DEMO.bat` (copy:
+`D:\CV\START_ONLINE_DEMO.bat`). After about a minute its window shows a box with a public link
+`https://<random words>.trycloudflare.com` that works on any phone or PC while the window stays open. Closing the
+window stops the demo and the link; the link changes at every start. The link is a free Cloudflare quick tunnel (no
+account) made by `D:\CV\tools\cloudflared\cloudflared.exe` (release 2026.12.0 from github.com/cloudflare/cloudflared,
+SHA-256 checked against the release notes), started by the demo when `demo.tunnel` is set (public mode only).
+Gradio's own share link is not used, because Windows Defender blocks its helper program frpc as `PUA:Win32/FRProxy`.
+The public demo uses port 7861, so `START_DEMO.bat` (port 7860) can run at the same time.
+
+**Hugging Face Space (needs a paid account):** `deploy/hf_space/` (entry point, Space card, CPU requirements) and
+`scripts/deploy/build_hf_space.py` package the code, `configs/`, the trained detector and the gallery index
+(embeddings only, no images) as a Space. On 2026-12-09 Hugging Face refused to create it (HTTP 402: Gradio Spaces on
+the free CPU need a PRO subscription), so no Space exists.
 
 ```bash
 python scripts/deploy/build_hf_space.py                         # assemble D:\CV\hf_space; stops if an image would be included
@@ -184,7 +197,7 @@ shelfaudit/
   app.py cli.py                     Gradio demo (Audit / Gallery / History), command line
 tests/test_core.py        unit tests
 notebooks/                Colab notebook that runs everything on a T4
-scripts/windows/          setup, local run, demo launchers (demo.ps1, START_DEMO.bat)
+scripts/windows/          setup, local run, demo launchers (demo.ps1, START_DEMO.bat, START_ONLINE_DEMO.bat)
 scripts/report/ scripts/audit/  report builder, audit and archive scripts
 docs/                     report, AI-usage log (C13), viva guide + Bengali cheat sheet, audit, hand-off notes
 results/                  metric files written by `evaluate`

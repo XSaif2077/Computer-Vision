@@ -341,6 +341,10 @@ def test_public_demo_keeps_every_browser_tab_private(tmp_path):
         local = dict(cfg, demo=dict(cfg["demo"], public_mode=False))   # locally: one shared gallery and history
         assert app._own_auditor(local, "t9") is app.STATE["auditor"]
         assert app.session_history_dir(local, "t9") == tmp_path / "history"
+        (tmp_path / "no_dataset" / "Testing").mkdir(parents=True)     # a machine that HAS the dataset photos ...
+        with_photos = dict(local, paths=dict(local["paths"], prepared_dir=tmp_path.as_posix()))
+        assert app.has_dataset(with_photos)                           # ... offers them locally,
+        assert not app.has_dataset(dict(with_photos, demo=cfg["demo"]))   # but never in public mode (C14)
     finally:
         app.STATE.clear(), app.SESSIONS.clear()
 
@@ -401,3 +405,23 @@ def test_results_of_other_weights_are_never_mixed(tmp_path):
         _check_run_identity(cfg, res, skip_done=True)          # resuming with other weights is refused
     (res / "tuning_validation.json").write_text(json.dumps({"detector_sha256": "0" * 64}))
     assert not tuning_is_current(cfg)                          # tuning of other weights is not current
+
+
+def test_public_link_comes_from_the_tunnel_log_and_needs_public_mode(tmp_path, capsys):
+    from shelfaudit import app
+    from shelfaudit.config import load_config
+
+    box = "2026-12-08T18:50:20Z INF |  https://scsi-magical-patients-ensure.trycloudflare.com                |"
+    assert app.tunnel_link(box) == "https://scsi-magical-patients-ensure.trycloudflare.com"
+    assert app.tunnel_link("2026-12-08T18:50:14Z INF Requesting new quick Tunnel on trycloudflare.com...") is None
+    assert app.tunnel_link('ERR failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel"') is None
+    program = tmp_path / "cloudflared.exe"
+    program.write_bytes(b"")
+    tunnel = f"demo.tunnel={program.as_posix()}"
+    assert app.tunnel_program(load_config(overrides=[tunnel])) is None       # never for the local demo (C14)
+    assert app.tunnel_program(load_config(overrides=[tunnel, "demo.public_mode=true"])) == program.as_posix()
+    missing = f"demo.tunnel={(tmp_path / 'missing.exe').as_posix()}"
+    assert app.tunnel_program(load_config(overrides=[missing, "demo.public_mode=true"])) is None
+    assert app.tunnel_program(load_config(overrides=["demo.public_mode=true"])) is None   # default: no link
+    printed = capsys.readouterr().out
+    assert "needs demo.public_mode=true" in printed and "tunnel program not found" in printed

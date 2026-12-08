@@ -11,16 +11,21 @@ The three tabs follow the teacher's Recognize - Remember - Review rubric:
    products; no classifier is retrained (requirement F6).
 3. *History (review)*   - every audit with date and time, totals per day, re-open any past audit, export CSV.
 
-Public online demo (``demo.public_mode: true``, used by the Hugging Face Space in ``deploy/hf_space``): the
-dataset photos are not online (licence, C14), so visitors use their own photos; every browser tab gets a private
-copy of the gallery (made on its first change) and its own audit history, both forgotten when the tab is closed,
-and nothing is written back to the stored gallery.  Locally (the default) nothing of this changes.
+Public online demo (``demo.public_mode: true``; ``START_ONLINE_DEMO.bat`` opens a free Cloudflare link to it with
+``demo.tunnel``, and the Hugging Face Space files in ``deploy/hf_space`` use it too): the dataset photos are not
+online (licence, C14), so visitors use their own photos; every browser tab gets a private copy of the gallery (made
+on its first change) and its own audit history, both forgotten when the tab is closed, and nothing is written back
+to the stored gallery.  Locally (the default) nothing of this changes.
 """
 from __future__ import annotations
 
+import atexit
 import json
+import re
 import shutil
+import subprocess
 import tempfile
+import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
@@ -107,11 +112,13 @@ def _set_threshold(cfg: dict, value) -> float:
 
 
 def has_dataset(cfg: dict) -> bool:
-    """True when the GP-180 shelf photos and their prepared records are on this machine.
+    """True when the GP-180 shelf photos and their prepared records are on this machine and may be shown.
 
-    They are never shipped with the public online demo: the dataset licence allows academic use only and the
-    course forbids redistributing dataset images (C14).
+    Never in public mode, even on a machine that has them (e.g. a public share link from the project PC): the
+    dataset licence allows academic use only and the course forbids redistributing dataset images (C14).
     """
+    if public_mode(cfg):
+        return False
     return (path_of(cfg, "grocery_root") / "Testing").is_dir() and path_of(cfg, "prepared_dir").is_dir()
 
 
@@ -347,8 +354,8 @@ def open_past_audit(cfg: dict, audit_id: str, session: str | None = None):
 
 # --------------------------------------------------------------------------- user interface
 PUBLIC_NOTE = """
-**Online demo** on a shared free CPU, so an audit takes several seconds. The GP-180 dataset photos cannot be shared
-(licence), so please use **your own photos**:
+**Online demo** - an audit takes a few seconds, depending on the connection. The GP-180 dataset photos cannot be
+shared (licence), so please use **your own photos**:
 1. **Audit** - upload or photograph a shelf, press **Draft planogram from photo**, correct the product ids so they show
    the intended layout, then **Run audit**. Change one id (or press **Inject violations**) and run it again.
 2. **Gallery** - remember your own products from one photo each (the file name becomes the product id), then draft
@@ -506,6 +513,74 @@ def build(cfg: dict):
     return demo
 
 
+TUNNEL_LINK = re.compile(r"https://(?!api\.)[-a-z0-9]+\.trycloudflare\.com")
+
+
+def tunnel_link(line: str) -> str | None:
+    """The public https link that cloudflared prints for a quick tunnel, if this log line holds it."""
+    found = TUNNEL_LINK.search(line)
+    return found.group(0) if found else None
+
+
+def tunnel_program(cfg: dict) -> str | None:
+    """The cloudflared program that opens the public link (``demo.tunnel``), or None when there is none to use.
+
+    Only in public mode: a link to the local demo would publish the dataset photos (C14) and let visitors change
+    the stored gallery.
+    """
+    program = str(cfg["demo"].get("tunnel") or "")
+    if not program:
+        return None
+    if not public_mode(cfg):
+        print("[error] demo.tunnel needs demo.public_mode=true (the dataset photos must never be published, C14); "
+              "the demo runs on this PC only", flush=True)
+        return None
+    if not Path(program).is_file():
+        print(f"[error] tunnel program not found: {program}; the demo runs on this PC only", flush=True)
+        return None
+    return program
+
+
+def start_tunnel(program: str, port: int) -> subprocess.Popen:
+    """Open a free Cloudflare quick tunnel to the demo and print its public link once Cloudflare has registered it.
+
+    START_ONLINE_DEMO.bat uses this instead of Gradio's own share link, because Windows Defender blocks Gradio's
+    helper program (frpc) as PUA:Win32/FRProxy. No account is needed and the link changes at every start. The
+    tunnel shares this console window, so closing the window stops it together with the demo.
+    """
+    tunnel = subprocess.Popen([program, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                              text=True, encoding="utf-8", errors="replace")
+    atexit.register(tunnel.terminate)
+    shown = threading.Event()
+
+    def announce() -> None:
+        link, registered = None, False
+        for line in tunnel.stderr:
+            link = link or tunnel_link(line)
+            registered = registered or "Registered tunnel connection" in line
+            if link and registered and not shown.is_set():
+                shown.set()
+                print(f"\n{'=' * 78}\n  PUBLIC LINK - works on any phone or PC while this window stays open\n"
+                      f"  (if it does not open at once, wait a minute and reload the page):\n\n      {link}\n\n"
+                      f"  On this PC: http://127.0.0.1:{port}     To stop the demo and the link, close this window.\n"
+                      f"{'=' * 78}\n", flush=True)
+            elif " ERR " in line and not shown.is_set():
+                print("tunnel:", line.strip(), flush=True)
+        print("the public link has stopped (the tunnel program ended)", flush=True)
+
+    def late() -> None:
+        if not shown.is_set():
+            print(f"the public link is not ready after 60 s - check the internet connection; on this PC the demo "
+                  f"still works at http://127.0.0.1:{port}", flush=True)
+
+    threading.Thread(target=announce, daemon=True).start()
+    timer = threading.Timer(60, late)
+    timer.daemon = True
+    timer.start()
+    return tunnel
+
+
 def launch(cfg: dict) -> None:
     print("loading models ...", flush=True)
     start = time.perf_counter()
@@ -519,7 +594,16 @@ def launch(cfg: dict) -> None:
     print(f"ready in {time.perf_counter() - start:.1f} s; gallery holds {len(auditor.recognizer.skus)} products "
           f"({auditor.recognizer.index_dir}); audit history: {history_dir}"
           + ("; PUBLIC mode (no dataset photos, one private gallery and history per browser tab)" if public else ""))
-    build(cfg).launch(server_port=int(cfg["demo"]["server_port"]), share=bool(cfg["demo"]["share"]),
-                      allowed_paths=[str(history_dir)],           # lets the browser download files kept there
-                      max_file_size=f"{int(cfg['demo'].get('max_upload_mb', 20))}mb" if public else None,
-                      inbrowser=bool(cfg["demo"].get("inbrowser", False)))   # START_DEMO.bat opens the browser
+    program = tunnel_program(cfg)                 # START_ONLINE_DEMO.bat: a free Cloudflare link instead of share
+    port = int(cfg["demo"]["server_port"])
+    demo = build(cfg)
+    demo.launch(server_port=port, share=bool(cfg["demo"]["share"]) and not program,
+                allowed_paths=[str(history_dir)],                 # lets the browser download files kept there
+                max_file_size=f"{int(cfg['demo'].get('max_upload_mb', 20))}mb" if public else None,
+                inbrowser=bool(cfg["demo"].get("inbrowser", False)),        # START_DEMO.bat opens the browser
+                quiet=bool(program),                     # Gradio's "set share=True" hint would only confuse there
+                prevent_thread_lock=bool(program))       # the web server is up before the link is opened
+    if program:
+        print("opening the public link (Cloudflare) ...", flush=True)
+        start_tunnel(program, port)
+        demo.block_thread()
