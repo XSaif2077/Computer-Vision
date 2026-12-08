@@ -37,6 +37,22 @@ a copy of the gallery by double-clicking `scripts\windows\START_DEMO.bat` (copy:
 browser when the models are loaded) or with `.\scripts\windows\demo.ps1`. Viva notes in Bengali:
 [`docs/VIVA_CHEATSHEET_BN.md`](docs/VIVA_CHEATSHEET_BN.md).
 
+## Online demo (Hugging Face Space)
+
+The same app also runs online in **public mode** (`demo.public_mode: true`). The dataset photos are not online
+(licence, C14), so visitors use their own shelf and product photos. Every browser tab gets a private copy of the
+gallery and its own audit history, both deleted when the tab is closed, and nothing is written back to the stored
+gallery. The Space holds the code, `configs/`, the trained detector and the gallery index (embeddings only, no images)
+and runs on a free CPU machine. Files: `deploy/hf_space/` (entry point, Space card, CPU requirements).
+
+```bash
+python scripts/deploy/build_hf_space.py                         # assemble D:\CV\hf_space; stops if an image would be included
+python -m huggingface_hub.cli.hf auth login                     # once, by the owner (browser or a WRITE token)
+python scripts/deploy/build_hf_space.py --publish OWNER/NAME    # build and upload to huggingface.co/spaces/OWNER/NAME
+```
+
+To try the Space folder locally first: `cd D:\CV\hf_space`, set `GRADIO_SERVER_PORT=7861`, run `python app.py`.
+
 ## Report (C12)
 
 `docs/report/` holds the public copy of the 8-page IEEE report: `CSE437_P5_IEEE_Report.md`, the LaTeX sources

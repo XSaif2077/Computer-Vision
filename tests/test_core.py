@@ -300,6 +300,51 @@ def test_audit_history_is_dated_and_reviewable(tmp_path):
     assert history.load(tmp_path / "nothing_yet") == [] and history.summarise([])["audits"] == 0
 
 
+# ----------------------------------------------------------------------------- public online demo
+def test_public_demo_keeps_every_browser_tab_private(tmp_path):
+    import cv2
+
+    from shelfaudit import app
+    from shelfaudit.config import load_config
+    from shelfaudit.gallery import GalleryIndex
+    from shelfaudit.pipeline import ShelfAuditor
+    from shelfaudit.recognizer import Recognizer
+
+    paths = {}
+    for name, rgb in {"red": (220, 30, 30), "green": (30, 200, 40), "blue": (30, 40, 220)}.items():
+        paths[name] = tmp_path / f"{name}.png"
+        cv2.imwrite(str(paths[name]), cv2.cvtColor(_flat(rgb), cv2.COLOR_RGB2BGR))
+    cfg = load_config(overrides=[f"paths.history_dir={(tmp_path / 'history').as_posix()}",
+                                 f"paths.index_dir={(tmp_path / 'index').as_posix()}",
+                                 f"paths.grocery_root={(tmp_path / 'no_dataset').as_posix()}",
+                                 "demo.public_mode=true", "demo.max_sessions=2"])
+    shared = Recognizer(cfg)
+    shared.index = GalleryIndex.build(FakeEmbedder(), paths, {"enabled": False}, seed=1, method="fake")
+    app.STATE.clear(), app.SESSIONS.clear()
+    app.STATE["auditor"] = ShelfAuditor(cfg, recognizer=shared, detector=object())
+    try:
+        assert not app.has_dataset(cfg) and app._dataset_images(cfg) == []
+        assert "removed" in app.remove_skus(cfg, "red", session="tab_a")
+        assert app._auditor(cfg, "tab_a").recognizer.skus == ["blue", "green"]       # this tab forgot "red" ...
+        assert shared.skus == app._auditor(cfg, "tab_b").recognizer.skus == ["blue", "green", "red"]   # others did not
+        assert not (tmp_path / "index").exists()                     # nothing is written back to the stored gallery
+        assert "upload a reference photo" in app.add_sku(cfg, "My/tea", None, session="tab_b")   # no dataset photos
+        a, b = app.session_history_dir(cfg, "tab_a"), app.session_history_dir(cfg, "tab_b")
+        assert a != b and a.parent == b.parent == tmp_path / "history"                # one history per tab
+        a.mkdir(parents=True)
+        (a / "audit.json").write_text("{}")
+        app.end_session(cfg, "tab_a")                                # closing the tab deletes its photos and copy
+        assert not a.exists() and "tab_a" not in app.SESSIONS
+        for tab in ("t1", "t2", "t3"):
+            app.remove_skus(cfg, "green", session=tab)
+        assert list(app.SESSIONS) == ["t2", "t3"]                     # at most demo.max_sessions copies are kept
+        local = dict(cfg, demo=dict(cfg["demo"], public_mode=False))   # locally: one shared gallery and history
+        assert app._own_auditor(local, "t9") is app.STATE["auditor"]
+        assert app.session_history_dir(local, "t9") == tmp_path / "history"
+    finally:
+        app.STATE.clear(), app.SESSIONS.clear()
+
+
 # ----------------------------------------------------------------------------- open-set rules (F3 / A4)
 def test_open_set_rules_and_leave_product_out():
     from shelfaudit import openset

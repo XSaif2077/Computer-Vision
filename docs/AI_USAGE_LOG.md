@@ -65,7 +65,7 @@ entries keep the path that was used at the time; every `E:\CV\...` path below is
 * No agent ran anything on a Colab **T4** after training, so no T4 inference latency exists (A6).
 * An agent cannot vouch for what the author understands, nor judge the live demo on the viva day.
 
-## 5. What was done, checked and verified (written by the AI assistant from the records; last update 2026-12-07)
+## 5. What was done, checked and verified (written by the AI assistant from the records; last update 2026-12-09)
 
 This section separates four things: (5.1) work done by AI tools, (5.2) tests and checks run by AI tools,
 (5.3) what the records show the author did himself, and (5.4) what the author has **not** done himself. Nothing
@@ -91,6 +91,7 @@ in 5.3 is claimed without a record.
 | 2026-12-07 | **Report finalised** from the single source `scripts/report/report_content.py`: single author, author-contribution paragraph instead of the placeholder, Section VII (demo: recognize, remember, review) with two figures from a new rehearsal, Appendix A (AI-usage summary), `.tex` compiled with pdflatex + IEEEtran (`CSE437_P5_IEEE_Report.pdf`, 8 pages; public copy 7 pages); Word copies rebuilt from the same source | Claude (claude.ai session with a cloud sandbox) | `D:\CV\work\report\`; section 3 #22 |
 | 2026-12-07 | This log completed for a single-student project; README, viva guide and rubric guide updated; Bengali viva cheat sheet `docs/VIVA_CHEATSHEET_BN.md`; one-click launcher `START_DEMO.bat`; helper scripts read their folder from the environment | Claude | git diff of this date (committed by Claude Code, see HANDOFF) |
 | 2026-12-07 | New archives: `D:\CV\final_submission_outputs.zip` (no dataset images) and `D:\CV\final_private_evidence.zip`, plus `D:\CV\SUBMIT\` with the files to hand in; old archives backed up | Claude | `D:\CV\_backup\final_deliverables_20261207\` |
+| 2026-12-09 | **Online demo:** public mode of the demo (`demo.public_mode`: no dataset photos, a private gallery copy and audit history per browser tab, deleted when the tab closes, nothing written back), Hugging Face Space files `deploy/hf_space/`, build/publish script `scripts/deploy/build_hf_space.py`, one unit test; Bengali practice sheet `D:\CV\VIVA_PRACTICE_BN.txt` for the viva change | Claude Code | backup `D:\CV\_backup\online_demo_20261209_001004`; git commit of this date |
 
 ### 5.2 Tests and checks performed by AI tools (not by the author)
 
@@ -111,6 +112,7 @@ in 5.3 is claimed without a record.
 | 2026-12-07 report checks | every number traced to `results_v2` / audit files (unchanged since 2026-11-15); PDF compiled without errors or overfull boxes; 8 pages (public 7); Word copies 8 / 7 pages in LibreOffice; pages looked at one by one | `D:\CV\work\report\` |
 | 2026-12-07 archive check | public zip: no `.jpg`, no dataset-derived image, no full report; private zip holds the dataset-derived evidence | `MANIFEST.txt` inside each zip |
 | 2026-12-08 Windows check by Claude Code on the project PC (RTX 3050): `pytest -q`, `shelfaudit splits`, `D:\CV\START_DEMO.bat`, Word page count | 25 passed; all 7 split lists match their SHA-256; the launcher started the demo, which answered at http://127.0.0.1:7860 after 73 s with the tabs Audit / Gallery / History, and only the demo was stopped again (no fix needed); Word (read-only) counts 8 pages for `CSE437_P5_IEEE_Report.docx`, the PDFs have 8 (full) and 7 (public) pages | this Claude Code session; commit "Final deliverables: ..." |
+| 2026-12-09 checks by Claude Code on the project PC: `pytest -q`; the built Space folder `D:\CV\hf_space` run locally on CPU only (GPU hidden, port 7861) and used by two API clients with test image `s2_11` (local only, never uploaded) | 26 passed; the folder holds no image file and the detector and gallery index are byte-identical to the evaluated ones; ready after 10-14 s; draft planogram 3.3 s, audit 100 % against it (1.78 s pipeline time on CPU), hand edit of one slot flagged (92.9 %); a product forgotten / remembered by one visitor was not seen by the other (3,285 vs 3,286 products); the stored gallery file was not changed; a visitor's history folder was deleted after it disconnected | this Claude Code session |
 
 ### 5.3 What the records show the author did
 

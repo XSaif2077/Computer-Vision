@@ -1,8 +1,18 @@
 # HANDOFF - where the project stands (updated by the AI assistant at every milestone)
 
-_Last update: 2026-12-07 (Dhaka), project in D:\CV_
+_Last update: 2026-12-09 (Dhaka), project in D:\CV_
 
 ## State
+_2026-12-09: ONLINE DEMO prepared (Claude Code on the PC)._ The demo has a **public mode** for a Hugging Face Space
+(`demo.public_mode`; no dataset photos, a private gallery copy and audit history per browser tab, deleted when the
+tab closes, nothing written back to the stored gallery). New: `deploy/hf_space/` (entry point, Space card, CPU
+requirements), `scripts/deploy/build_hf_space.py` (assembles `D:\CV\hf_space` from the repository, the checkpoint and
+the evaluated gallery index; refuses image/video/document files; `--publish OWNER/NAME` uploads), one unit test
+(26 pass). The built folder was run locally on CPU only: two API visitors stayed separate, a hand edit was flagged,
+a closed visitor's history was deleted. Local mode (START_DEMO.bat) is unchanged. Bengali practice sheet for the viva
+change: `D:\CV\VIVA_PRACTICE_BN.txt`. Publishing (Space + public GitHub repository) waits for the owner's sign-in.
+Backups: `D:\CV\_backup\online_demo_20261209_001004`.
+
 _2026-12-07: FINAL DELIVERABLES (claude.ai session; the author asked for everything to be finished without his
 involvement)._ Single-student project confirmed: author **Saif Ahmed Digonto** only, everywhere. Report finalised
 from `scripts/report/report_content.py`: author-contribution paragraph (placeholder gone), new Section VII

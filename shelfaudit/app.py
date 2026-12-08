@@ -10,14 +10,22 @@ The three tabs follow the teacher's Recognize - Remember - Review rubric:
 2. *Gallery (remember)* - remember several products at once from one photo each, or add / remove single
    products; no classifier is retrained (requirement F6).
 3. *History (review)*   - every audit with date and time, totals per day, re-open any past audit, export CSV.
+
+Public online demo (``demo.public_mode: true``, used by the Hugging Face Space in ``deploy/hf_space``): the
+dataset photos are not online (licence, C14), so visitors use their own photos; every browser tab gets a private
+copy of the gallery (made on its first change) and its own audit history, both forgotten when the tab is closed,
+and nothing is written back to the stored gallery.  Locally (the default) nothing of this changes.
 """
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import time
+from collections import OrderedDict
 from pathlib import Path
 
+import gradio as gr       # imported here (not inside build) so that the gr.Request type hints below resolve
 import numpy as np
 
 from . import data, history
@@ -29,16 +37,57 @@ from .report import save_report
 from .splits import load_split
 from .violations import inject_violations
 
-STATE: dict = {}          # the loaded models and the current gallery live here for the whole session
+STATE: dict = {}          # the loaded models and the shared gallery live here while the demo runs
+SESSIONS: OrderedDict = OrderedDict()   # public mode only: browser tab -> its private copy of the gallery
 SLOT_HEADERS = ["row", "slot", "expected", "status", "observed", "score"]
 HISTORY_HEADERS = ["date & time", "photo", "planogram", "compliance %", "correct", "misplaced", "missing",
                    "unknown", "extra", "threshold", "audit id"]
 
 
-def _auditor(cfg: dict) -> ShelfAuditor:
+def public_mode(cfg: dict) -> bool:
+    """True for the public online demo (see the module docstring)."""
+    return bool(cfg["demo"].get("public_mode", False))
+
+
+def _auditor(cfg: dict, session: str | None = None) -> ShelfAuditor:
+    """The auditor whose gallery this browser tab sees (public mode: its own copy once it changed the gallery)."""
     if "auditor" not in STATE:
         STATE["auditor"] = ShelfAuditor(cfg)
+    if session and session in SESSIONS:
+        SESSIONS.move_to_end(session)
+        return SESSIONS[session]
     return STATE["auditor"]
+
+
+def _own_auditor(cfg: dict, session: str | None = None) -> ShelfAuditor:
+    """The auditor whose gallery this tab may CHANGE (remember / forget products).
+
+    Locally that is the one shared gallery.  In public mode a tab gets a private copy of the gallery on its first
+    change (copy-on-write, about 14 MB; the networks and the detector are shared), so a visitor never changes what
+    another visitor sees.  At most ``demo.max_sessions`` copies are kept; the least recently used one goes first.
+    """
+    shared = _auditor(cfg)
+    if not (public_mode(cfg) and session):
+        return shared
+    if session not in SESSIONS:
+        while len(SESSIONS) >= max(1, int(cfg["demo"].get("max_sessions", 30))):
+            SESSIONS.popitem(last=False)
+        SESSIONS[session] = ShelfAuditor(cfg, recognizer=shared.recognizer.without([]), detector=shared.detector)
+    SESSIONS.move_to_end(session)
+    return SESSIONS[session]
+
+
+def _keep(cfg: dict, auditor: ShelfAuditor) -> None:
+    """Write a changed gallery back to disk - locally only; the public demo keeps its changes in memory."""
+    if not public_mode(cfg):
+        auditor.recognizer.save()
+
+
+def end_session(cfg: dict, session: str | None) -> None:
+    """Public mode: forget a closed tab's gallery copy and delete its audit history (its photos included)."""
+    if public_mode(cfg) and session:
+        SESSIONS.pop(session, None)
+        shutil.rmtree(session_history_dir(cfg, session), ignore_errors=True)
 
 
 def validated_threshold(cfg: dict) -> float:
@@ -57,11 +106,35 @@ def _set_threshold(cfg: dict, value) -> float:
     return value
 
 
+def has_dataset(cfg: dict) -> bool:
+    """True when the GP-180 shelf photos and their prepared records are on this machine.
+
+    They are never shipped with the public online demo: the dataset licence allows academic use only and the
+    course forbids redistributing dataset images (C14).
+    """
+    return (path_of(cfg, "grocery_root") / "Testing").is_dir() and path_of(cfg, "prepared_dir").is_dir()
+
+
 def _dataset_images(cfg: dict) -> list[str]:
-    """Image ids offered in the drop-down: held-out test and spare images first, then validation."""
-    return ([f"{i}  (test)" for i in load_split(cfg, "gp180_test")]
-            + [f"{i}  (spare)" for i in load_split(cfg, "gp180_spare")]
-            + [f"{i}  (validation)" for i in load_split(cfg, "gp180_val")])
+    """Image ids offered in the drop-down: held-out test and spare images first, then validation (none online)."""
+    if not has_dataset(cfg):
+        return []
+    prepared = path_of(cfg, "prepared_dir")
+    return [f"{i}  ({label})" for split, label in (("gp180_test", "test"), ("gp180_spare", "spare"),
+                                                   ("gp180_val", "validation"))
+            for i in load_split(cfg, split) if (prepared / f"{i}.json").exists()]
+
+
+def session_history_dir(cfg: dict, session: str | None = None) -> Path:
+    """Where the audits of this browser tab are kept.
+
+    In the public online demo every tab gets its own folder, so no visitor sees another visitor's photos.
+    Locally there is one shared, dated history.
+    """
+    base = path_of(cfg, "history_dir")
+    if public_mode(cfg):
+        return base / f"session_{history.safe_label(session, 'anonymous')}"
+    return base
 
 
 def planogram_to_text(planogram: dict) -> str:
@@ -97,11 +170,11 @@ def load_dataset_image(cfg: dict, choice: str):
             image_id, f"{image_id} reference")
 
 
-def draft_planogram(cfg: dict, image: np.ndarray):
+def draft_planogram(cfg: dict, image: np.ndarray, session: str | None = None):
     """Build a planogram from what the system sees in the photo (a starting point for your own shelves)."""
     if image is None:
         return "", "Upload or load a shelf photo first.", ""
-    auditor = _auditor(cfg)
+    auditor = _auditor(cfg, session)
     observed = auditor.observe(image)
     rows = [[observed["observations"][k]["sku"] for k in row] for row in observed["rows"]]
     return (planogram_to_text({"rows": rows}),
@@ -110,13 +183,13 @@ def draft_planogram(cfg: dict, image: np.ndarray):
             "drafted from photo")
 
 
-def inject(cfg: dict, planogram_text: str, seed: str, planogram_name: str):
+def inject(cfg: dict, planogram_text: str, seed: str, planogram_name: str, session: str | None = None):
     try:
         planogram = parse_planogram(planogram_text)
     except ValueError as error:
         return planogram_text, f"**Error:** {error}", planogram_name
     edited, truth = inject_violations(planogram, seed or "demo", cfg["violations"]["rate_range"],
-                                      cfg["violations"]["kinds"], _auditor(cfg).recognizer.skus)
+                                      cfg["violations"]["kinds"], _auditor(cfg, session).recognizer.skus)
     lines = [f"Injected **{truth['violations']}** violated slot(s) with seed `{seed or 'demo'}`:"]
     for slot in truth["slots"]:
         if slot["kind"] != "unchanged":
@@ -128,7 +201,7 @@ def inject(cfg: dict, planogram_text: str, seed: str, planogram_name: str):
 
 
 def run_audit(cfg: dict, image: np.ndarray, planogram_text: str, use_annotated_boxes: bool, threshold=None,
-              photo_name: str = "", planogram_name: str = ""):
+              photo_name: str = "", planogram_name: str = "", session: str | None = None):
     empty = (None, "", [], None)
     if image is None:
         return (*empty[:1], "**Error:** load, upload or photograph a shelf first.", *empty[2:])
@@ -136,7 +209,7 @@ def run_audit(cfg: dict, image: np.ndarray, planogram_text: str, use_annotated_b
         planogram = parse_planogram(planogram_text)
     except ValueError as error:
         return (*empty[:1], f"**Error:** {error}", *empty[2:])
-    auditor = _auditor(cfg)
+    auditor = _auditor(cfg, session)
     used = _set_threshold(cfg, threshold)
     boxes = None
     record = STATE.get("record")
@@ -149,8 +222,8 @@ def run_audit(cfg: dict, image: np.ndarray, planogram_text: str, use_annotated_b
         return (*empty[:1], f"**Error:** {error}", *empty[2:])
     seconds = time.perf_counter() - start
     try:                                                    # REVIEW: keep a dated copy in the audit history
-        row = history.record(path_of(cfg, "history_dir"), report, image, (photo_name or "").strip() or "photo",
-                             (planogram_name or "").strip(), seconds)
+        row = history.record(session_history_dir(cfg, session), report, image,
+                             (photo_name or "").strip() or "photo", (planogram_name or "").strip(), seconds)
         paths, saved = row["paths"], f"Saved in the **History** tab as `{row['audit_id']}`."
     except OSError as error:
         paths = save_report(report, image, Path(tempfile.mkdtemp(prefix="shelfaudit_")), "audit")
@@ -168,41 +241,48 @@ def run_audit(cfg: dict, image: np.ndarray, planogram_text: str, use_annotated_b
 
 
 # --------------------------------------------------------------------------- 2. gallery (remember)
-def list_skus(cfg: dict, contains: str):
-    skus = _auditor(cfg).recognizer.skus
+def list_skus(cfg: dict, contains: str, session: str | None = None):
+    skus = _auditor(cfg, session).recognizer.skus
     shown = [s for s in skus if (contains or "").lower() in s.lower()]
     return "\n".join(shown[:400]), f"{len(shown)} of {len(skus)} gallery products match."
 
 
-def remove_skus(cfg: dict, text: str):
-    recognizer = _auditor(cfg).recognizer
+def remove_skus(cfg: dict, text: str, session: str | None = None):
     wanted = [s.strip() for s in (text or "").replace(",", "\n").split("\n") if s.strip()]
     if not wanted:
         return "**Error:** enter one or more product ids to remove."
+    auditor = _own_auditor(cfg, session)
+    recognizer = auditor.recognizer
     lines = [f"- `{sku}`: {'removed' if recognizer.remove_sku(sku) else 'was not in the gallery'}" for sku in wanted]
-    recognizer.save()
+    _keep(cfg, auditor)
     return "\n".join(lines + [f"\nGallery now holds **{len(recognizer.skus)}** products."])
 
 
-def add_sku(cfg: dict, sku: str, image_path):
-    recognizer = _auditor(cfg).recognizer
+def add_sku(cfg: dict, sku: str, image_path, session: str | None = None):
     sku = (sku or "").strip()
     if not sku:
         return "**Error:** enter a product id such as `Food/Tea/44` or `My/parle_g`."
     if image_path is None:                                  # no upload: use the dataset's studio image
+        if not has_dataset(cfg):
+            return "**Error:** upload a reference photo of the product (the dataset photos are not available here)."
         from .evalrec import gallery_products
 
         image_path = gallery_products(cfg).get(sku)
         if image_path is None:
             return f"**Error:** no reference image for `{sku}` in the dataset - upload one."
+    auditor = _own_auditor(cfg, session)
+    recognizer = auditor.recognizer
     replaced = sku in recognizer.skus
-    seconds = recognizer.add_sku(sku, image_path)
-    recognizer.save()
+    try:
+        seconds = recognizer.add_sku(sku, image_path)
+    except (OSError, ValueError) as error:                  # e.g. a file that is not a readable image
+        return f"**Error:** could not read the photo of `{sku}` ({error})."
+    _keep(cfg, auditor)
     return (f"`{sku}` {'replaced' if replaced else 'remembered'} from one reference image in **{seconds:.2f} s** - "
             f"no retraining. Gallery now holds **{len(recognizer.skus)}** products.")
 
 
-def enrol_photos(cfg: dict, files, prefix: str):
+def enrol_photos(cfg: dict, files, prefix: str, session: str | None = None):
     """REMEMBER several products at once: one photo per product, the file name becomes the product id."""
     if not files:
         return "**Error:** choose one or more product photos first (one photo per product)."
@@ -210,9 +290,10 @@ def enrol_photos(cfg: dict, files, prefix: str):
     items = product_ids(uploads, prefix)
     if not items:
         return "**Error:** none of the uploads is an image (.jpg .jpeg .png .bmp .webp)."
-    recognizer = _auditor(cfg).recognizer
+    auditor = _own_auditor(cfg, session)
+    recognizer = auditor.recognizer
     results = enrol(recognizer, items)
-    recognizer.save()
+    _keep(cfg, auditor)
     remembered = sum("error" not in r for r in results)
     skipped = len(uploads) - len(items)
     lines = [f"Remembered **{remembered}** of {len(items)} products from one photo each - no retraining."
@@ -225,11 +306,9 @@ def enrol_photos(cfg: dict, files, prefix: str):
 
 
 # --------------------------------------------------------------------------- 3. history (review)
-def history_view(cfg: dict):
+def history_view(cfg: dict, session: str | None = None):
     """Summary, table (newest first), choices of the 'open a past audit' list and the CSV log."""
-    import gradio as gr
-
-    history_dir = path_of(cfg, "history_dir")
+    history_dir = session_history_dir(cfg, session)
     rows = history.load(history_dir)
     if not rows:
         return ("No audits yet - run one in the **Audit** tab; it is kept here with its date and time.", [],
@@ -238,7 +317,8 @@ def history_view(cfg: dict):
     lines = [f"### {s['audits']} audit(s) of {s['photos']} photo(s) - mean compliance {s['mean_compliance_pct']} %",
              "", "| day | audits | mean compliance | flagged slots |", "|---|---|---|---|"]
     lines += [f"| {day} | {d['audits']} | {d['mean_compliance_pct']} % | {d['issues']} |" for day, d in s["per_day"].items()]
-    lines += ["", f"Log file: `{history_dir / history.LOG_NAME}`"]
+    lines += ["", "Kept for this browser tab only - download the CSV below to keep it." if public_mode(cfg)
+              else f"Log file: `{history_dir / history.LOG_NAME}`"]
     newest = list(reversed(rows))
     table = [[r["timestamp"], r["photo"], r["planogram"], float(r["compliance_pct"]), r["correct"], r["misplaced"],
               r["missing"], r["unknown"], r["extra"], r["open_set_threshold"], r["audit_id"]] for r in newest]
@@ -246,10 +326,10 @@ def history_view(cfg: dict):
     return "\n".join(lines), table, gr.Dropdown(choices=choices, value=None), str(history_dir / history.LOG_NAME)
 
 
-def open_past_audit(cfg: dict, audit_id: str):
+def open_past_audit(cfg: dict, audit_id: str, session: str | None = None):
     if not audit_id:
         return None, [], ""
-    row = next((r for r in history.load(path_of(cfg, "history_dir")) if r["audit_id"] == audit_id), None)
+    row = next((r for r in history.load(session_history_dir(cfg, session)) if r["audit_id"] == audit_id), None)
     if row is None:
         return None, [], f"**Error:** audit `{audit_id}` is not in the history."
     try:
@@ -260,27 +340,52 @@ def open_past_audit(cfg: dict, audit_id: str):
     s = report["summary"]
     note = (f"**{row['timestamp']}** - photo *{row['photo']}* against *{row['planogram'] or 'its planogram'}*: "
             f"compliance {s['compliance_pct']:.1f} % ({s['correct']} correct, {s['misplaced']} misplaced, "
-            f"{s['missing']} missing, {s['unknown']} unknown, {s['extra']} extra). Files: `{row['folder']}`")
+            f"{s['missing']} missing, {s['unknown']} unknown, {s['extra']} extra)."
+            + ("" if public_mode(cfg) else f" Files: `{row['folder']}`"))
     return image, _slot_table(report), note
 
 
 # --------------------------------------------------------------------------- user interface
-def build(cfg: dict):
-    import gradio as gr
+PUBLIC_NOTE = """
+**Online demo** on a shared free CPU, so an audit takes several seconds. The GP-180 dataset photos cannot be shared
+(licence), so please use **your own photos**:
+1. **Audit** - upload or photograph a shelf, press **Draft planogram from photo**, correct the product ids so they show
+   the intended layout, then **Run audit**. Change one id (or press **Inject violations**) and run it again.
+2. **Gallery** - remember your own products from one photo each (the file name becomes the product id), then draft
+   or audit again.
+3. **History** - every audit of this tab with its date and time; re-open one or download the CSV.
 
+The gallery starts with the 3,286 food products of the Grocery Products dataset (only their embeddings are here,
+no images). Your photos, gallery changes and history are private to this browser tab and are deleted when
+you close it.
+"""
+
+
+def _session(request: gr.Request | None) -> str | None:
+    """The id of the browser tab that sent an event (Gradio's session hash)."""
+    return getattr(request, "session_hash", None) if request is not None else None
+
+
+def build(cfg: dict):
     validated = validated_threshold(cfg)
     low, high = (float(v) for v in cfg["demo"].get("threshold_range", [0.5, 2.5]))
     low, high = min(low, validated), max(high, validated)
+    public = public_mode(cfg)
+    choices = _dataset_images(cfg)
+    dataset = bool(choices)                              # the GP-180 photos are on this machine (never online)
 
-    with gr.Blocks(title="Shelf planogram audit") as demo:
+    with gr.Blocks(title="Shelf planogram audit", delete_cache=(1800, 3600) if public else None) as demo:
         gr.Markdown("# Retail shelf planogram audit\nCSE437 Project 5 - **Recognize** every product on a shelf photo, "
                     "**Remember** new products from one photo each (no retraining), **Review** every audit with "
                     "its date and time.")
+        if public:
+            gr.Markdown(PUBLIC_NOTE)
         with gr.Tab("1 · Audit (recognize)"):
             with gr.Row():
                 with gr.Column(scale=1):
-                    choice = gr.Dropdown(_dataset_images(cfg), label="GP-180 shelf image", value=None)
-                    image = gr.Image(label="Shelf photo (pick a dataset image, upload one, or use the camera)",
+                    choice = gr.Dropdown(choices, label="GP-180 shelf image", value=None, visible=dataset)
+                    image = gr.Image(label="Shelf photo (pick a dataset image, upload one, or use the camera)"
+                                     if dataset else "Shelf photo (upload one or use the camera)",
                                      type="numpy", height=380)
                     with gr.Row():
                         photo_name = gr.Textbox(label="Photo name (kept in the history)", value="", scale=1)
@@ -296,7 +401,7 @@ def build(cfg: dict):
                                                 f"called UNKNOWN below it, MISPLACED above it (validated value "
                                                 f"{validated:.2f}; changes this session only)")
                     annotated_boxes = gr.Checkbox(label="Use annotated boxes instead of the detector (dataset images only)",
-                                                  value=False)
+                                                  value=False, visible=dataset)
                     run_button = gr.Button("Run audit", variant="primary")
                     note = gr.Markdown()
                 with gr.Column(scale=1):
@@ -319,8 +424,9 @@ def build(cfg: dict):
                 with gr.Column():
                     gr.Markdown("### One product at a time")
                     add_id = gr.Textbox(label="Product id to add, e.g. Food/Tea/44 or My/parle_g")
-                    add_image = gr.Image(label="Reference photo (leave empty to use the dataset image)", type="filepath",
-                                         height=200)
+                    add_image = gr.Image(label="Reference photo (leave empty to use the dataset image)" if dataset
+                                         else "Reference photo of the product (front face filling the frame)",
+                                         type="filepath", height=200)
                     add_button = gr.Button("Remember this product")
                     remove_text = gr.Textbox(label="Forget these product ids (one per line)", lines=3)
                     remove_button = gr.Button("Remove from gallery")
@@ -332,7 +438,10 @@ def build(cfg: dict):
                     listing = gr.Textbox(label="Product ids", lines=12)
                     list_note = gr.Markdown()
         with gr.Tab("3 · History (review)"):
-            gr.Markdown("Every audit run here or with `python -m shelfaudit audit` is kept with its **date and time**, "
+            gr.Markdown("Every audit run in this browser tab is kept with its **date and time**, the annotated photo "
+                        "and the JSON / CSV report - like a daily attendance sheet. Online the history belongs to this "
+                        "tab only and is deleted when you close it." if public else
+                        "Every audit run here or with `python -m shelfaudit audit` is kept with its **date and time**, "
                         "the annotated photo and the JSON / CSV report - like a daily attendance sheet.")
             refresh = gr.Button("Refresh")
             history_summary = gr.Markdown()
@@ -344,22 +453,56 @@ def build(cfg: dict):
                 past_table = gr.Dataframe(headers=SLOT_HEADERS, label="Its per-slot report", wrap=True)
             history_file = gr.File(label="Download the whole history (CSV)")
 
+        # Every handler receives the browser tab's session id (gr.Request): in public mode each tab has its own
+        # gallery copy and history; locally the id is ignored and everything is shared, as before.
+        def on_inject(p, s, n, request: gr.Request):
+            return inject(cfg, p, s, n, _session(request))
+
+        def on_draft(im, request: gr.Request):
+            return draft_planogram(cfg, im, _session(request))
+
+        def on_run(im, p, b, t, pn, gn, request: gr.Request):
+            return run_audit(cfg, im, p, b, t, pn, gn, _session(request))
+
+        def on_enrol(f, p, request: gr.Request):
+            return enrol_photos(cfg, f, p, _session(request))
+
+        def on_add(s, im, request: gr.Request):
+            return add_sku(cfg, s, im, _session(request))
+
+        def on_remove(t, request: gr.Request):
+            return remove_skus(cfg, t, _session(request))
+
+        def on_list(t, request: gr.Request):
+            return list_skus(cfg, t, _session(request))
+
+        def on_history(request: gr.Request):
+            return history_view(cfg, _session(request))
+
+        def on_pick(a, request: gr.Request):
+            return open_past_audit(cfg, a, _session(request))
+
+        def on_close(request: gr.Request):
+            end_session(cfg, _session(request))
+
         history_outputs = [history_summary, history_table, pick, history_file]
-        choice.change(lambda c: load_dataset_image(cfg, c), choice, [image, planogram, note, photo_name, planogram_name])
+        if dataset:
+            choice.change(lambda c: load_dataset_image(cfg, c), choice,
+                          [image, planogram, note, photo_name, planogram_name])
         image.upload(lambda: "uploaded photo", None, photo_name)
-        inject_button.click(lambda p, s, n: inject(cfg, p, s, n), [planogram, seed, planogram_name],
-                            [planogram, note, planogram_name])
-        draft_button.click(lambda im: draft_planogram(cfg, im), image, [planogram, note, planogram_name])
-        run_button.click(lambda im, p, b, t, pn, gn: run_audit(cfg, im, p, b, t, pn, gn),
-                         [image, planogram, annotated_boxes, threshold, photo_name, planogram_name],
-                         [annotated, summary, table, files]).then(lambda: history_view(cfg), None, history_outputs)
-        enrol_button.click(lambda f, p: enrol_photos(cfg, f, p), [enrol_files, enrol_prefix], enrol_note)
-        add_button.click(lambda s, im: add_sku(cfg, s, im), [add_id, add_image], gallery_note)
-        remove_button.click(lambda t: remove_skus(cfg, t), remove_text, gallery_note)
-        list_button.click(lambda t: list_skus(cfg, t), filter_text, [listing, list_note])
-        refresh.click(lambda: history_view(cfg), None, history_outputs)
-        pick.change(lambda a: open_past_audit(cfg, a), pick, [past_image, past_table, past_note])
-        demo.load(lambda: history_view(cfg), None, history_outputs)
+        inject_button.click(on_inject, [planogram, seed, planogram_name], [planogram, note, planogram_name])
+        draft_button.click(on_draft, image, [planogram, note, planogram_name])
+        run_button.click(on_run, [image, planogram, annotated_boxes, threshold, photo_name, planogram_name],
+                         [annotated, summary, table, files]).then(on_history, None, history_outputs)
+        enrol_button.click(on_enrol, [enrol_files, enrol_prefix], enrol_note)
+        add_button.click(on_add, [add_id, add_image], gallery_note)
+        remove_button.click(on_remove, remove_text, gallery_note)
+        list_button.click(on_list, filter_text, [listing, list_note])
+        refresh.click(on_history, None, history_outputs)
+        pick.change(on_pick, pick, [past_image, past_table, past_note])
+        demo.load(on_history, None, history_outputs)
+        if public:
+            demo.unload(on_close)
     return demo
 
 
@@ -370,8 +513,13 @@ def launch(cfg: dict) -> None:
     auditor.recognizer.scores([np.zeros((64, 64, 3), np.uint8)])       # warm-up so the first audit is fast
     history_dir = path_of(cfg, "history_dir")
     history_dir.mkdir(parents=True, exist_ok=True)
+    public = public_mode(cfg)
+    if public:                                    # load the detector now, not during the first visitor's audit
+        auditor.detector.detect(np.zeros((320, 320, 3), np.uint8))
     print(f"ready in {time.perf_counter() - start:.1f} s; gallery holds {len(auditor.recognizer.skus)} products "
-          f"({auditor.recognizer.index_dir}); audit history: {history_dir}")
+          f"({auditor.recognizer.index_dir}); audit history: {history_dir}"
+          + ("; PUBLIC mode (no dataset photos, one private gallery and history per browser tab)" if public else ""))
     build(cfg).launch(server_port=int(cfg["demo"]["server_port"]), share=bool(cfg["demo"]["share"]),
                       allowed_paths=[str(history_dir)],           # lets the browser download files kept there
+                      max_file_size=f"{int(cfg['demo'].get('max_upload_mb', 20))}mb" if public else None,
                       inbrowser=bool(cfg["demo"].get("inbrowser", False)))   # START_DEMO.bat opens the browser

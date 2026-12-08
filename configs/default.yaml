@@ -193,3 +193,7 @@ demo:
   share: false
   inbrowser: false                      # true: open the browser when the demo is ready (START_DEMO.bat sets it)
   threshold_range: [0.5, 2.5]           # demo slider for the unknown-product threshold (starts at the validated value)
+  public_mode: false                    # true only for the public online demo (deploy/hf_space): no dataset photos,
+                                        #   a private gallery copy and history per browser tab, nothing saved to disk
+  max_sessions: 30                      # public mode: browser tabs whose gallery changes are kept in memory at once
+  max_upload_mb: 20                     # public mode: largest photo a visitor may upload

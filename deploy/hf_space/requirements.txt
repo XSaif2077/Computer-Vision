@@ -1,0 +1,11 @@
+# Free Hugging Face Space (Linux, Python 3.12, CPU only).  The same versions as the Windows PC, with the CPU build
+# of PyTorch.  gradio itself is installed by the Space from `sdk_version` in README.md (6.32.0).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.1+cpu
+torchvision==0.29.1+cpu
+ultralytics==8.4.212
+open_clip_torch==4.2.2
+numpy==2.5.4
+opencv-python==5.0.0.93
+pillow==13.0.0
+PyYAML==6.0.3
