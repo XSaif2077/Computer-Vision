@@ -2,6 +2,9 @@
 
 **Author:** Saif Ahmed Digonto (single-student project), Department of CSE, Daffodil International University.
 
+**Code:** https://github.com/XSaif2077/Computer-Vision (public; no dataset images, trained weights or result files
+are in the repository).
+
 CSE437 Computer Vision, Project 5. Given one photo of a supermarket shelf and its planogram, the
 system finds every product facing, identifies it from a gallery with **one studio image per
 product** (or labels it *unknown*), and reports which planogram slots are **correct, misplaced,

@@ -3,6 +3,15 @@
 _Last update: 2026-12-09 (Dhaka), project in D:\CV_
 
 ## State
+_2026-12-09, later still: CODE ON GITHUB (Claude Code)._ The owner created the empty public repository
+https://github.com/XSaif2077/Computer-Vision and signed in to GitHub in person (Git Credential Manager, in the
+browser; the sign-in is now stored on this PC, so later pushes need only `git push`). Before the push the whole
+history was checked: no dataset image, video, trained weight or full report (the report files are the text sources
+and the public copy; every image inside the current and the older public .docx/.pdf is one of the charts in
+`docs/report/figures/`), no token or key, and the commit e-mail is the placeholder `saif@users.noreply.local`.
+`main` was pushed (15 commits, 104 files, head `157a7e0`); the GitHub API shows the same files and commits. This
+note is the next commit, pushed the same way. Backups: `D:\CV\_backup\github_link_20261209_104136`.
+
 _2026-12-09, later: ONLINE DEMO LIVE from the project PC (Claude Code)._ Hugging Face refused to create the Space
 after the owner signed in (HTTP 402: Gradio Spaces on the free CPU need PRO; nothing was uploaded). Gradio's own share
 link failed: Windows Defender blocks its helper frpc as `PUA:Win32/FRProxy` (the file is genuine, its SHA-256 equals
@@ -76,8 +85,8 @@ assistant: the PowerShell scripts (no PowerShell in its sandbox), CUDA on the PC
 `run_local.ps1` run.)
 
 ## Still to do (2026-12-09)
-* Author: create an EMPTY public GitHub repository (no README / .gitignore / licence) and give its URL; then
-  `git remote add origin <url>` and `git push -u origin main` (GitHub sign-in by the author).
+* The code is on GitHub (https://github.com/XSaif2077/Computer-Vision, public): after any new commit, run
+  `git push` (the GitHub sign-in is stored on this PC).
 * Author: practise the viva change with `D:\CV\START_DEMO.bat` and `D:\CV\VIVA_PRACTICE_BN.txt`; read
   `docs/VIVA_CHEATSHEET_BN.md`.
 * Optional: A6 latency on a Colab T4; a Hugging Face Space if a PRO account is available

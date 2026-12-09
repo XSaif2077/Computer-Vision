@@ -1,6 +1,6 @@
 # Remaining gaps — what cannot honestly be marked PASS, and what would close it
 
-Last update 2026-12-07 (final deliverables). The project folder is `D:\CV` (it was `E:\CV` until 2026-11-24).
+Last update 2026-12-09 (code pushed to GitHub; before that 2026-12-07, final deliverables). The project folder is `D:\CV` (it was `E:\CV` until 2026-11-24).
 "Author" = Saif Ahmed Digonto; this is a single-student project.
 
 | # | Requirement | Gap | What would close it | Who |
@@ -9,7 +9,7 @@ Last update 2026-12-07 (final deliverables). The project folder is `D:\CV` (it w
 | 2 | **A6** T4 latency | Not measured on a Colab T4. Measured: RTX 3050 Laptop mean 0.38 s / p95 0.54 s per image; CPU i5-11400H mean 1.96 s / p95 3.11 s; new SKU 0.13 s (GPU) / 0.49 s (CPU). | Run `python -m shelfaudit evaluate --stages latency --set paths.results_dir=<new folder>` on a Colab T4 and report it beside the RTX 3050 numbers. | Author (needs Colab) |
 | 3 | **C1** team | Single-student project; the brief asks for teams of 2–3 students. | Instructor's decision. | Author |
 | 4 | **C13** second half | The log and the report appendix are complete. "Every member must be able to explain any line of the code" can only be shown at the viva; the author has not re-run any check himself (AI log 5.4). | Read `docs/VIVA_CHEATSHEET_BN.md` and `docs/VIVA_GUIDE.md`; open the demo once with `START_DEMO.bat`. | Author |
-| 5 | **C10** git | Full local history; the changes of 2026-12-07 are committed by Claude Code (master prompt in `docs/HANDOFF.md`). **No remote** (nothing pushed). | Push to a private repository only if the course asks for a link. | Author |
+| 5 | **C10** git | Full history, committed by Claude Code (master prompt in `docs/HANDOFF.md`). **Pushed on 2026-12-09** to the public repository https://github.com/XSaif2077/Computer-Vision (the author's choice). C10 stays PARTIAL for the other points in the compliance matrix (hard-coded protocol constants, #17). | Nothing more for git. | — |
 | 6 | **C2** provenance | Two sources state no version; the Grocery Products download date is the file-save date only. | Nothing more is knowable. | — |
 | 7 | **C3** training GPU | 1.705 GPU-hours verified from the checkpoint; the Tesla T4 rests on the author's record (the checkpoint does not store the GPU, and the original Colab log was not kept). | Add the original Colab/Drive files if they still exist. | Author (optional) |
 | 8 | **GP-180 = 70 images (brief)** | 74 annotation files used (72 valid → 20/50/2). The official `PlanogramDataset.zip` is unreachable, so the paper's 70 ids cannot be confirmed. | Explained in the report (III-C) and `DATASET_PROVENANCE_AUDIT.md` §2. | — |
